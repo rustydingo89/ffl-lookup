@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FFL lookup</title>
+<style>
+  :root { --bg:#f6f4ef; --card:#fff; --ink:#1d2321; --mute:#667069; --line:#dcd8cd;
+          --accent:#2f5d3a; --accent-ink:#fff; --warn:#8a5a00; --err:#a1261b; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#161a18; --card:#1f2522; --ink:#e8ece9; --mute:#9aa59e; --line:#323a36;
+            --accent:#6fb383; --accent-ink:#102016; --warn:#e0b45a; --err:#ff8a7d; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font:16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 880px; margin: 0 auto; padding: 28px 18px 60px; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  .sub { color: var(--mute); margin: 0 0 20px; }
+  form { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  .tabs { display:flex; gap:6px; margin-bottom:14px; flex-wrap:wrap; }
+  .tabs button { border:1px solid var(--line); background:transparent; color:var(--ink);
+                 padding:7px 14px; border-radius:999px; cursor:pointer; font:inherit; }
+  .tabs button[aria-selected="true"] { background:var(--accent); color:var(--accent-ink);
+                 border-color:var(--accent); }
+  .row { display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end; }
+  label { display:flex; flex-direction:column; gap:4px; font-size:.85rem; color:var(--mute); }
+  input, select { font:inherit; padding:9px 10px; border:1px solid var(--line); border-radius:8px;
+                  background:var(--bg); color:var(--ink); min-width:0; }
+  input.wide { width: 320px; max-width:100%; }
+  .check { flex-direction:row; align-items:center; gap:6px; color:var(--ink); font-size:.9rem; }
+  .go { background:var(--accent); color:var(--accent-ink); border:0; padding:10px 20px;
+        border-radius:8px; font:inherit; font-weight:600; cursor:pointer; }
+  [hidden] { display:none !important; }
+  #msg { margin:16px 2px 6px; color:var(--mute); }
+  #msg.err { color:var(--err); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px;
+          padding:12px 16px; margin:10px 0; display:grid; grid-template-columns:1fr auto; gap:2px 16px; }
+  .card .biz { font-weight:650; }
+  .card .lic { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size:.9rem;
+               color:var(--accent); }
+  .card .meta { color:var(--mute); font-size:.9rem; }
+  .card .dist { text-align:right; font-weight:650; white-space:nowrap; }
+  .card .type { text-align:right; color:var(--mute); font-size:.8rem; }
+  .tools { display:flex; gap:14px; margin:8px 2px; font-size:.9rem; }
+  .tools a { color:var(--accent); cursor:pointer; text-decoration:underline; }
+  footer { margin-top:28px; color:var(--mute); font-size:.82rem; }
+  .stale { color:var(--warn); }
+</style>
+</head>
+<body>
+<main>
+  <h1>FFL lookup</h1>
+  <p class="sub">Search the public ATF FFL list by ZIP, radius or license number.</p>
+
+  <form id="f" autocomplete="off">
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" data-mode="radius" aria-selected="true">Near a ZIP</button>
+      <button type="button" role="tab" data-mode="zip" aria-selected="false">Exact ZIP</button>
+      <button type="button" role="tab" data-mode="license" aria-selected="false">License number</button>
+    </div>
+    <div class="row">
+      <label data-for="radius zip">ZIP code
+        <input id="zip" name="zip" inputmode="numeric" maxlength="10" size="8" placeholder="00101">
+      </label>
+      <label data-for="radius">Within
+        <select id="radius" name="radius">
+          <option>10</option><option selected>25</option><option>50</option>
+          <option>100</option><option>150</option>
+        </select>
+      </label>
+      <label data-for="license" hidden>License number
+        <input id="license" name="license" class="wide" maxlength="40"
+               placeholder="9-00-001-01-6A-00001, 9-00, or 00001">
+      </label>
+      <label>Name contains
+        <input id="name" name="name" maxlength="60" size="14">
+      </label>
+      <label>State
+        <input id="state" name="state" maxlength="2" size="3">
+      </label>
+      <label class="check"><input type="checkbox" id="transfer"> Can receive transfers</label>
+      <button class="go" type="submit">Search</button>
+    </div>
+  </form>
+
+  <div id="msg" role="status"></div>
+  <div class="tools" id="tools" hidden>
+    <a id="dl-json">Download JSON</a><a id="dl-csv">Download CSV</a>
+  </div>
+  <div id="results"></div>
+  <footer id="foot"></footer>
+</main>
+<script>
+(function () {
+  var mode = "radius", last = null;
+  var $ = function (id) { return document.getElementById(id); };
+
+  function setMode(m) {
+    mode = m;
+    document.querySelectorAll(".tabs button").forEach(function (b) {
+      b.setAttribute("aria-selected", String(b.dataset.mode === m));
+    });
+    document.querySelectorAll("label[data-for]").forEach(function (l) {
+      l.hidden = l.dataset["for"].split(" ").indexOf(m) === -1;
+    });
+  }
+  document.querySelectorAll(".tabs button").forEach(function (b) {
+    b.addEventListener("click", function () { setMode(b.dataset.mode); });
+  });
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  function params() {
+    var p = new URLSearchParams();
+    if (mode === "license") p.set("license", $("license").value);
+    else p.set("zip", $("zip").value);
+    if (mode === "radius") p.set("radius", $("radius").value);
+    if ($("name").value) p.set("name", $("name").value);
+    if ($("state").value) p.set("state", $("state").value);
+    if ($("transfer").checked) p.set("transfer", "1");
+    p.set("limit", "100");
+    return p;
+  }
+
+  function csvEscape(v) {
+    v = v === null || v === undefined ? "" : String(v);
+    return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+  }
+
+  function render(data) {
+    var box = $("results"); box.textContent = "";
+    var msg = $("msg"); msg.className = "";
+    if (!data.results.length) { msg.textContent = "No matches."; $("tools").hidden = true; return; }
+    msg.textContent = data.count + " shown" + (data.truncated ? " of " + data.total : "") +
+      (data.query.radius_mi ? ". Distances are ZIP-centroid estimates." : ".");
+    data.results.forEach(function (d) {
+      var c = el("div", "card");
+      var left = el("div");
+      left.appendChild(el("div", "biz", d.business_name || d.name));
+      if (d.business_name && d.name && d.business_name.toUpperCase() !== d.name.toUpperCase())
+        left.appendChild(el("div", "meta", d.name));
+      left.appendChild(el("div", "meta", d.street + ", " + d.city + ", " + d.state + " " + (d.zip || "") +
+        (d.phone ? "  \u00b7  " + d.phone : "")));
+      left.appendChild(el("div", "lic", d.license));
+      var right = el("div");
+      right.appendChild(el("div", "dist", d.distance_mi === null ? "" : d.distance_mi.toFixed(1) + " mi"));
+      right.appendChild(el("div", "type", "Type " + d.license_type));
+      right.title = d.license_type_name;
+      c.appendChild(left); c.appendChild(right); box.appendChild(c);
+    });
+    $("tools").hidden = false;
+  }
+
+  function status() {
+    fetch("/api/status").then(function (r) { return r.json(); }).then(function (s) {
+      var f = $("foot"); f.textContent = "";
+      if (!s.ready) { f.appendChild(el("div", "stale", "No FFL data loaded yet. Run `ffl-lookup update`.")); return; }
+      f.appendChild(el("div", s.stale ? "stale" : "", "List " + (s.list_code || s.source) + " \u00b7 " +
+        s.dealer_count.toLocaleString() + " dealers \u00b7 updated " + s.built_at.slice(0, 10) +
+        (s.stale ? " (stale)" : "")));
+      f.appendChild(el("div", "", "Source: ATF Federal Firearms Listings. The list does not show SOT/NFA " +
+        "status, and distances are ZIP-centroid estimates. Confirm a license with the dealer before shipping."));
+    });
+  }
+
+  $("f").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    $("msg").className = ""; $("msg").textContent = "Searching\u2026";
+    fetch("/api/search?" + params().toString()).then(function (r) {
+      return r.json().then(function (j) { return { ok: r.ok, j: j }; });
+    }).then(function (x) {
+      if (!x.ok) { $("results").textContent = ""; $("tools").hidden = true;
+        $("msg").className = "err"; $("msg").textContent = x.j.error || "Something went wrong."; return; }
+      last = x.j; render(x.j);
+    }).catch(function () { $("msg").className = "err"; $("msg").textContent = "Could not reach the server."; });
+  });
+
+  function download(name, type, text) {
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: type })); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  $("dl-json").addEventListener("click", function () {
+    if (last) download("ffl-results.json", "application/json", JSON.stringify(last, null, 2));
+  });
+  $("dl-csv").addEventListener("click", function () {
+    if (!last) return;
+    var cols = ["license","license_type","name","business_name","street","city","state","zip","phone","distance_mi"];
+    var lines = [cols.join(",")].concat(last.results.map(function (d) {
+      return cols.map(function (c) { return csvEscape(d[c]); }).join(",");
+    }));
+    download("ffl-results.csv", "text/csv", lines.join("\n") + "\n");
+  });
+
+  setMode("radius"); status();
+})();
+</script>
+</body>
+</html>
