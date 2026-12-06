@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ffl-lookup"
+version = "0.1.0"
+description = "Search the public ATF FFL list by ZIP, radius or license number. CLI plus a tiny self-hostable web tool."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+keywords = ["ffl", "atf", "firearms", "dealer", "lookup", "cli"]
+classifiers = [
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Environment :: Console",
+  "Environment :: Web Environment",
+]
+dependencies = []
+
+[project.optional-dependencies]
+# Only needed when ATF's CDN refuses plain HTTP and you want the fetcher to
+# drive a real Chrome window instead. See README, "Fetching the ATF list".
+browser = ["playwright>=1.40"]
+dev = ["pytest>=7", "pytest-cov", "ruff>=0.5"]
+
+[project.scripts]
+ffl-lookup = "ffl_lookup.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+ffl_lookup = ["web/*.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "C4", "SIM", "PT"]
+ignore = ["S101", "PT018", "PT011", "PT006"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S"]
+"tools/*" = ["S"]

@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+*.egg-info/
+dist/
+build/
+# Real ATF data is never committed. Only the synthetic files in tests/fixtures
+# and examples/demo are tracked.
+*.sqlite
+/data/
+/ffl-data/
+*-ffl-list.csv
+!tests/fixtures/*-ffl-list.csv
+!examples/demo/*-ffl-list.csv
