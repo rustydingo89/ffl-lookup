@@ -9,8 +9,7 @@ clean JSON API.
 <p align="center"><img src=".github/screenshots/demo-web.gif" alt="Demo of the web tool" width="520"></p>
 
 > The screenshots use synthetic demo data (fake dealers marked "(DEMO)", fake ZIPs, fake states).
-> The real ATF list is downloaded on your machine when you run `ffl-lookup update`. It is never in
-> this repo.
+> You load the real ATF list on your own machine. No list data is ever in this repo.
 
 ## Why
 
@@ -24,6 +23,9 @@ something you can query in a few milliseconds, on your own machine.
 - **By license number:** the full `R-DD-CCC-TT-EE-SSSSS` format, or any partial form.
 - **Plus** name, state and license type filters, and a "can receive transfers" switch.
 - **Output:** a readable table, `--json`, or `--csv`.
+- **Private by default:** results show business name, city, state, license type and number.
+  Street addresses and phone numbers stay hidden unless you ask for them locally (see
+  [Addresses](#addresses)).
 - **Cache:** one SQLite file. Updates are atomic, so a bad download never replaces a good cache.
 - **Library:** the search core is importable, with the CLI and web page as thin wrappers.
   See [docs/LIBRARY.md](docs/LIBRARY.md).
@@ -32,10 +34,24 @@ something you can query in a few milliseconds, on your own machine.
 
 ```bash
 pip install git+https://github.com/rustydingo89/ffl-lookup   # or: pip install -e . from a clone
-ffl-lookup update      # downloads the current ATF list and ZIP centroids, builds the cache
 ```
 
 Python 3.9 or newer. There are no runtime dependencies.
+
+## Load the ATF list
+
+1. Open ATF's [Federal Firearms Listings](https://www.atf.gov/firearms/tools-and-services-firearms-industry/federal-firearms-listings)
+   page in your browser and download the newest complete list, a file named like
+   `1126-ffl-list.csv` (month and year).
+2. Build the cache from it:
+
+```bash
+ffl-lookup update --ffl-file ~/Downloads/1126-ffl-list.csv
+```
+
+The first run also downloads the ZIP-centroid file from the U.S. Census Bureau (about 1 MB),
+which is reused for a year. Repeat step 1 and 2 when ATF posts a new month. See
+[Updating](#updating) for the details.
 
 ## Use
 
@@ -43,13 +59,16 @@ Python 3.9 or newer. There are no runtime dependencies.
 $ ffl-lookup search --zip 00144 --radius 15 --limit 3
 9-01-077-03-3J-00091  [03]    0.0 mi
   Pretend Armory 91 (DEMO)
-  (PRETEND ARMORY LLC)
-  504 Sample St, Mockford, YY 00144  (555) 010-8120
+  Mockford, YY
 9-04-052-01-3C-00001  [01]    0.0 mi
   Example Tactical 1 (DEMO)
-  ...
+  Mockford, YY
+9-03-016-03-8E-00131  [03]   11.9 mi
+  Pretend Sporting Goods 131 (DEMO)
+  Sampleton, YY
 
 3 shown of 5 (raise --limit to see more). Distances are ZIP-centroid estimates.
+note: Addresses and phone numbers are hidden (see --show-addresses). ...
 ```
 
 (That output comes from the synthetic demo data.)
@@ -68,6 +87,7 @@ ffl-lookup search --license 7M-12 --contains         # any substring of the numb
 ffl-lookup search --zip 90210 --radius 25 --name arms --state CA --type 01 --type 02
 ffl-lookup search --zip 90210 --radius 25 --json     # clean JSON on stdout
 ffl-lookup search --zip 90210 --radius 25 --csv > nearby.csv
+ffl-lookup search --license 1-57-017-01-7M-12345 --show-addresses   # local use only
 ffl-lookup status                                    # what is cached, and how old
 ```
 
@@ -95,6 +115,17 @@ manufacturer, `08` importer, `09` destructive-device dealer, `10` destructive-de
 
 Exit codes: `0` found something, `1` no matches, `2` bad input or no data.
 
+### Addresses
+
+By default every result carries only the **business name, city, state, license type and license
+number** (plus distance for a radius search). When ATF lists no business name, the name on the
+license is shown instead.
+
+Many licensees are home-based, so a premise address is often someone's house. Street, ZIP, phone
+and mailing address are shown only when you pass `--show-addresses` to a local CLI search. The web
+tool has no such option, and the JSON API never returns those fields. Do not publish or host
+`--show-addresses` output.
+
 ### JSON
 
 ```json
@@ -104,16 +135,20 @@ Exit codes: `0` found something, `1` no matches, `2` bad input or no data.
   "results": [
     {"license": "9-04-052-01-3C-00001", "license_type": "01",
      "license_type_name": "Dealer in firearms (other than destructive devices)",
-     "name": "EXAMPLE TACTICAL LLC", "business_name": "Example Tactical 1 (DEMO)",
-     "street": "677 Fictional Ave", "city": "Mockford", "state": "YY", "zip": "00144",
-     "phone": "(555) 010-5027", "distance_mi": 0.0, "lat": 38.9, "lon": -100.0}
+     "business_name": "Example Tactical 1 (DEMO)", "city": "Mockford", "state": "YY",
+     "distance_mi": 0.0}
   ],
+  "addresses_included": false,
   "data": {"ready": true, "list_code": "1126", "built_at": "2026-12-06T15:02:57Z",
-           "age_days": 0.0, "stale": false, "dealer_count": 77389},
-  "notes": ["Distances are ZIP-centroid estimates."],
+           "age_days": 0.0, "stale": false, "dealer_count": 140},
+  "notes": ["Distances are ZIP-centroid estimates.",
+            "Addresses and phone numbers are hidden by default. ..."],
   "disclaimer": "Source: ATF Federal Firearms Listings (public). ..."
 }
 ```
+
+With `--show-addresses` each result also has `licensee_name`, `street`, `zip`, `phone`,
+`mail_street`, `mail_city`, `mail_state`, `mail_zip`, `lat` and `lon`.
 
 ## Web tool
 
@@ -131,46 +166,44 @@ filters, and JSON and CSV downloads. The same server answers:
 | `GET /api/status` | cache info |
 | `GET /healthz` | `ok` |
 
-It uses only the standard library, is read-only (every other method returns 405), binds to
-`127.0.0.1` by default and sends a strict Content-Security-Policy. The page builds results with
+It shows business name, city, state, license type and number only. It never returns street
+addresses, ZIPs or phone numbers, and no query parameter turns them on. It uses only the standard
+library, is read-only (every other method returns 405), binds to `127.0.0.1` by default and sends
+a strict Content-Security-Policy. The page builds results with
 `textContent`, never `innerHTML`. There is no login. If you expose it beyond your machine, put it
 behind a reverse proxy with TLS and whatever auth you need.
 
-## Fetching the ATF list
+## Updating
 
-`ffl-lookup update` downloads two public files at run time and builds the cache:
+`ffl-lookup update` builds the cache from two public files:
 
 | File | Source | Cadence |
 | --- | --- | --- |
 | ATF "complete list of FFLs" (`MMYY-ffl-list.csv`) | [atf.gov Federal Firearms Listings](https://www.atf.gov/firearms/tools-and-services-firearms-industry/federal-firearms-listings) | monthly |
 | ZIP centroids (ZCTA Gazetteer) | U.S. Census Bureau | yearly |
 
-Both are U.S. government works. **Nothing is bundled in this repo**, so you always get the current
-list. The ATF file is tried for this month and the two before. Every download is checked (size and
-header) and written atomically.
+Both are U.S. government works. **Nothing is bundled in this repo.**
 
-ATF's CDN often refuses scripted requests with HTTP 403. The fetcher handles that in this order:
-
-1. A plain request with ordinary browser headers.
-2. If that is refused and the optional extra is installed, a real Chrome window driven by
-   Playwright (`pip install "ffl-lookup[browser]"`, then run under `xvfb-run` on a server).
-3. Otherwise it stops and tells you to download the file in a browser and run
-   `ffl-lookup update --ffl-file ~/Downloads/1126-ffl-list.csv`.
+**The ATF list: download it in your browser and pass it with `--ffl-file`.** That is the supported
+path:
 
 ```bash
-ffl-lookup update --ffl-file 1126-ffl-list.csv --zcta-file 2026_Gaz_zcta_national.zip   # offline
-ffl-lookup update --max-age 30        # no-op if the cache is under 30 days old
+ffl-lookup update --ffl-file ~/Downloads/1126-ffl-list.csv
+ffl-lookup update --ffl-file 1126-ffl-list.csv --zcta-file 2026_Gaz_zcta_national.zip   # fully offline
 ```
 
-Monthly refresh from cron:
+Run without `--ffl-file`, `update` makes one plain, direct download attempt for this month and the
+two before. ATF's site often declines scripted downloads. When it does, `update` stops, keeps your
+current cache, and prints the manual steps above. It does not retry through other means.
 
-```cron
-15 6 2 * *  xvfb-run -a ffl-lookup update --max-age 25
+```bash
+ffl-lookup update --max-age 25 --ffl-file ~/Downloads/1226-ffl-list.csv   # no-op if the cache is fresh
 ```
 
-Safety rails: a downloaded list under 10,000 dealers is refused, a file without the expected ATF
-columns is refused, and the previous cache stays in place if anything fails. The cache lives in
-`$FFL_LOOKUP_HOME`, else `~/.cache/ffl-lookup` (override per command with `--data-dir`).
+Safety rails: a file without the expected ATF columns is refused, a direct download under 10,000
+dealers is refused, every download is checked and written atomically, and the previous cache stays
+in place if anything fails. The cache lives in `$FFL_LOOKUP_HOME`, else `~/.cache/ffl-lookup`
+(override per command with `--data-dir`).
 
 ## Things to know
 

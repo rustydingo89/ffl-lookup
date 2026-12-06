@@ -43,7 +43,16 @@ def test_search_json_is_clean(cache):
     rc, text = run(cache, "search", "--license", "9-02", "--json")
     data = json.loads(text)  # stdout is only JSON
     assert rc == 0 and data["count"] == 3
-    assert {"license", "business_name", "phone", "distance_mi"} <= set(data["results"][0])
+    assert set(data["results"][0]) == {
+        "license",
+        "license_type",
+        "license_type_name",
+        "business_name",
+        "city",
+        "state",
+        "distance_mi",
+    }
+    assert data["addresses_included"] is False
 
 
 def test_search_csv(cache):
@@ -136,3 +145,27 @@ def test_argparse_requires_a_command():
 def test_json_and_csv_are_mutually_exclusive(cache):
     with pytest.raises(SystemExit):
         run(cache, "search", "--zip", "00101", "--json", "--csv")
+
+
+def test_addresses_hidden_by_default(cache):
+    rc, text = run(cache, "search", "--zip", "00101")
+    assert "1 Test St" not in text and "555" not in text
+    assert "--show-addresses" in text
+    rc, text = run(cache, "search", "--zip", "00101", "--csv")
+    assert "street" not in text.splitlines()[0] and "phone" not in text.splitlines()[0]
+
+
+def test_show_addresses_opt_in(cache):
+    rc, text = run(cache, "search", "--zip", "00101", "--show-addresses")
+    assert "1 Test St" in text and "(555) 010-0001" in text
+    rc, text = run(cache, "search", "--license", "00001", "--show-addresses", "--json")
+    d = json.loads(text)["results"][0]
+    assert d["street"] == "1 Test St" and d["mail_street"] == "1 Test St"
+    assert d["licensee_name"] == "ALPHA FAKE LLC" and d["zip"] == "00101"
+    rc, text = run(cache, "search", "--zip", "00101", "--csv", "--show-addresses")
+    assert "mail_street" in text.splitlines()[0]
+
+
+def test_update_has_no_browser_option():
+    with pytest.raises(SystemExit):
+        cli.build_parser().parse_args(["update", "--browser", "always"])

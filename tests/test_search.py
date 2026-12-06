@@ -40,6 +40,7 @@ def test_search_by_zip(ffl):
     )
     assert r.query["zip"] == "00101"
     assert all(d.distance_mi is None for d in r.dealers)
+    assert all(d.street is None and d.phone is None for d in r.dealers)
 
 
 def test_search_by_zip_prefix(ffl):
@@ -235,3 +236,18 @@ def test_library_exports():
 
     for name in ["FFLLookup", "SearchResult", "Dealer", "LookupInputError", "FetchError"]:
         assert hasattr(ffl_lookup, name)
+
+
+def test_blank_business_name_falls_back_to_the_licensee_name(ffl):
+    d = ffl.search(license="00002").dealers[0]
+    assert d.business_name == "BRAVO FAKE LLC"
+
+
+def test_include_addresses(ffl):
+    d = ffl.search(license="00001", include_addresses=True).dealers[0]
+    assert d.street == "1 Test St" and d.phone == "(555) 010-0001"
+    assert d.mail_city == "Aville" and d.lat == 40.0
+    assert "street" in d.to_dict()
+    plain = ffl.search(license="00001").to_dict()
+    assert "street" not in plain["results"][0]
+    assert any("home" in n for n in plain["notes"])

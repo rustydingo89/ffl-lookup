@@ -92,3 +92,32 @@ def test_page_never_uses_innerhtml():
     from ffl_lookup.web.server import PAGE
 
     assert "innerHTML" not in PAGE.read_text()
+
+
+def test_web_never_returns_addresses(base):
+    for q in [
+        "zip=00101",
+        "zip=00101&radius=10",
+        "license=9-01",
+        "zip=00101&show_addresses=1",
+        "zip=00101&include_addresses=true",
+    ]:
+        _, _, body = get(base + "/api/search?" + q)
+        text = body.decode()
+        assert "Test St" not in text and "555" not in text, q
+        data = json.loads(body)
+        assert data["addresses_included"] is False
+        for r in data["results"]:
+            assert "street" not in r and "phone" not in r and "zip" not in r
+
+
+def test_page_has_no_address_columns():
+    from ffl_lookup.web.server import PAGE
+
+    html = PAGE.read_text()
+    assert "d.street" not in html and "d.phone" not in html
+
+
+def test_web_does_not_reveal_the_cache_path(base):
+    assert "path" not in json.loads(get(base + "/api/status")[2])
+    assert "path" not in json.loads(get(base + "/api/search?zip=00101")[2])["data"]

@@ -141,11 +141,8 @@
     data.results.forEach(function (d) {
       var c = el("div", "card");
       var left = el("div");
-      left.appendChild(el("div", "biz", d.business_name || d.name));
-      if (d.business_name && d.name && d.business_name.toUpperCase() !== d.name.toUpperCase())
-        left.appendChild(el("div", "meta", d.name));
-      left.appendChild(el("div", "meta", d.street + ", " + d.city + ", " + d.state + " " + (d.zip || "") +
-        (d.phone ? "  \u00b7  " + d.phone : "")));
+      left.appendChild(el("div", "biz", d.business_name));
+      left.appendChild(el("div", "meta", d.city + ", " + d.state + "  \u00b7  " + d.license_type_name));
       left.appendChild(el("div", "lic", d.license));
       var right = el("div");
       right.appendChild(el("div", "dist", d.distance_mi === null ? "" : d.distance_mi.toFixed(1) + " mi"));
@@ -159,12 +156,13 @@
   function status() {
     fetch("/api/status").then(function (r) { return r.json(); }).then(function (s) {
       var f = $("foot"); f.textContent = "";
-      if (!s.ready) { f.appendChild(el("div", "stale", "No FFL data loaded yet. Run `ffl-lookup update`.")); return; }
+      if (!s.ready) { f.appendChild(el("div", "stale", "No FFL data loaded yet. Download the monthly list from atf.gov and run `ffl-lookup update --ffl-file <file>`.")); return; }
       f.appendChild(el("div", s.stale ? "stale" : "", "List " + (s.list_code || s.source) + " \u00b7 " +
         s.dealer_count.toLocaleString() + " dealers \u00b7 updated " + s.built_at.slice(0, 10) +
         (s.stale ? " (stale)" : "")));
       f.appendChild(el("div", "", "Source: ATF Federal Firearms Listings. The list does not show SOT/NFA " +
-        "status, and distances are ZIP-centroid estimates. Confirm a license with the dealer before shipping."));
+        "status, and distances are ZIP-centroid estimates. Addresses and phone numbers are not shown: many licensees " +
+        "are home-based. Confirm a license with the dealer before shipping."));
     });
   }
 
@@ -190,7 +188,7 @@
   });
   $("dl-csv").addEventListener("click", function () {
     if (!last) return;
-    var cols = ["license","license_type","name","business_name","street","city","state","zip","phone","distance_mi"];
+    var cols = ["license","license_type","license_type_name","business_name","city","state","distance_mi"];
     var lines = [cols.join(",")].concat(last.results.map(function (d) {
       return cols.map(function (c) { return csvEscape(d[c]); }).join(",");
     }));

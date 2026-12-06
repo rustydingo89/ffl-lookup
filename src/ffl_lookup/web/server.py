@@ -7,7 +7,9 @@ Routes::
     GET /api/status       JSON describing the cache
     GET /healthz          200 "ok"
 
-It is read-only, takes no uploads, and binds to 127.0.0.1 by default. Put it
+It is read-only, takes no uploads, and binds to 127.0.0.1 by default. It never
+returns street addresses, ZIPs or phone numbers: there is no parameter that turns
+them on, because many licensees are home-based. Put it
 behind a reverse proxy with TLS (and auth, if you want) before exposing it.
 """
 
@@ -40,7 +42,7 @@ def _first(params: dict, key: str) -> str | None:
 def search_from_params(ffl: FFLLookup, params: dict) -> dict:
     """Run a search from parsed query-string parameters. Raises ``LookupInputError``."""
     radius = _first(params, "radius")
-    return ffl.search(
+    result = ffl.search(
         zip=_first(params, "zip"),
         radius=radius,
         license=_first(params, "license"),
@@ -50,7 +52,18 @@ def search_from_params(ffl: FFLLookup, params: dict) -> dict:
         types=params.get("type") or None,
         transfer_capable=_first(params, "transfer") in ("1", "true", "on"),
         limit=_first(params, "limit") or 25,
+        include_addresses=False,
     ).to_dict()
+    _strip_path(result)
+    return result
+
+
+def _strip_path(payload: dict) -> dict:
+    """The cache's location on disk is nobody's business but the operator's."""
+    data = payload.get("data") if "data" in payload else payload
+    if isinstance(data, dict):
+        data.pop("path", None)
+    return payload
 
 
 def make_handler(ffl: FFLLookup):
@@ -77,7 +90,7 @@ def make_handler(ffl: FFLLookup):
             elif url.path == "/healthz":
                 self._send(200, b"ok", "text/plain")
             elif url.path == "/api/status":
-                self._json(200, ffl.status().to_dict())
+                self._json(200, _strip_path(ffl.status().to_dict()))
             elif url.path == "/api/search":
                 try:
                     self._json(200, search_from_params(ffl, parse_qs(url.query)))

@@ -19,7 +19,7 @@ from pathlib import Path
 
 from . import geo, licenses
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
@@ -36,6 +36,10 @@ CREATE TABLE dealers (
   state TEXT,
   zip TEXT,
   phone TEXT,
+  mail_street TEXT,
+  mail_city TEXT,
+  mail_state TEXT,
+  mail_zip TEXT,
   lat REAL,
   lon REAL
 );
@@ -180,6 +184,10 @@ def _load_dealers(con: sqlite3.Connection, ffl_csv: str | Path) -> tuple:
                     _clean(col(row, "PREMISE_STATE")).upper(),
                     geo.normalize_zip(col(row, "PREMISE_ZIP_CODE")),
                     format_phone(col(row, "VOICE_PHONE")),
+                    _clean(col(row, "MAIL_STREET")),
+                    _clean(col(row, "MAIL_CITY")),
+                    _clean(col(row, "MAIL_STATE")).upper(),
+                    geo.normalize_zip(col(row, "MAIL_ZIP_CODE")),
                 )
             )
             added += 1
@@ -194,7 +202,8 @@ def _load_dealers(con: sqlite3.Connection, ffl_csv: str | Path) -> tuple:
 def _insert(con: sqlite3.Connection, batch: list) -> None:
     con.executemany(
         "INSERT INTO dealers (license, license_type, expiry_code, name, business_name, street,"
-        " city, state, zip, phone) VALUES (?,?,?,?,?,?,?,?,?,?)",
+        " city, state, zip, phone, mail_street, mail_city, mail_state, mail_zip)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         batch,
     )
 
@@ -221,8 +230,8 @@ class Store:
         self.path = Path(db_path)
         if not self.path.exists():
             raise StoreError(
-                f"No FFL data at {self.path}. Run `ffl-lookup update` first "
-                "(or `ffl-lookup update --ffl-file ... --zcta-file ...` with local files)."
+                f"No FFL data at {self.path}. Download the monthly list from the ATF Federal "
+                "Firearms Listings page, then run `ffl-lookup update --ffl-file <file>`."
             )
         self.con = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True)
         self.con.row_factory = sqlite3.Row
@@ -353,6 +362,10 @@ def _row_to_dict(r: sqlite3.Row) -> dict:
         "state": r["state"],
         "zip": r["zip"],
         "phone": r["phone"],
+        "mail_street": r["mail_street"],
+        "mail_city": r["mail_city"],
+        "mail_state": r["mail_state"],
+        "mail_zip": r["mail_zip"],
         "distance_mi": None,
         "lat": r["lat"],
         "lon": r["lon"],
