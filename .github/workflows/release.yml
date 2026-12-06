@@ -1,0 +1,67 @@
+name: Release to PyPI
+
+# Manual only, and switched off until the maintainer turns it on.
+#
+# Nothing here runs on push or on tags yet. To publish, the maintainer must:
+#   1. create the PyPI projects' trusted publishers (owner rustydingo89, repo
+#      ffl-lookup, workflow release.yml, environment pypi; on
+#      test.pypi.org the same with environment testpypi), see
+#      docs/releasing.md;
+#   2. create the "pypi" and "testpypi" environments in this repo's settings (with a required
+#      reviewer, so every upload waits for a human click);
+#   3. set the repository variable PYPI_PUBLISH_ENABLED to "true".
+# Until step 3, a manual run only builds and checks the packages.
+#
+# To publish on version tags later, add:
+#   push:
+#     tags: ["v*"]
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Where to upload (testpypi first is a good habit)"
+        type: choice
+        options: [testpypi, pypi]
+        default: testpypi
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.12'
+      - name: Build the sdist and wheel
+        run: uv build -o dist
+      - name: Check metadata and README rendering
+        run: uvx twine check --strict dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    name: Upload to ${{ inputs.target }}
+    needs: build
+    if: vars.PYPI_PUBLISH_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    environment:
+      name: ${{ inputs.target }}
+      url: ${{ inputs.target == 'pypi' && 'https://pypi.org/project/ffl-lookup/' || 'https://test.pypi.org/project/ffl-lookup/' }}
+    permissions:
+      id-token: write  # trusted publishing: no API token is stored anywhere
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - name: Upload (trusted publishing)
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: ${{ inputs.target == 'testpypi' && 'https://test.pypi.org/legacy/' || 'https://upload.pypi.org/legacy/' }}

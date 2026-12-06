@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,15 +8,34 @@ version = "0.2.0"
 description = "Search the public ATF FFL list by ZIP, radius or license number. CLI plus a tiny self-hostable web tool."
 readme = "README.md"
 requires-python = ">=3.9"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "rustydingo89" }]
 keywords = ["ffl", "atf", "firearms", "dealer", "lookup", "cli"]
 classifiers = [
-  "License :: OSI Approved :: MIT License",
-  "Programming Language :: Python :: 3",
+  "Development Status :: 4 - Beta",
   "Environment :: Console",
   "Environment :: Web Environment",
+  "Intended Audience :: Other Audience",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Office/Business",
+  "Topic :: Utilities",
 ]
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/rustydingo89/ffl-lookup"
+Documentation = "https://github.com/rustydingo89/ffl-lookup#readme"
+Source = "https://github.com/rustydingo89/ffl-lookup"
+Issues = "https://github.com/rustydingo89/ffl-lookup/issues"
+Changelog = "https://github.com/rustydingo89/ffl-lookup/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 dev = ["pytest>=7", "pytest-cov", "ruff>=0.5"]

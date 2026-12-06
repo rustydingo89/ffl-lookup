@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+**Packaging (ready for PyPI, not published)**
+- Full PyPI metadata: SPDX `MIT` license with the license file, author, classifiers for
+  Python 3.9 to 3.13, and project URLs. README images and links are absolute, so the PyPI
+  page renders them.
+- New `release.yml`: PyPI trusted publishing, manual-only and switched off until the
+  maintainer enables it. See [docs/releasing.md](docs/releasing.md).
+- CI builds the sdist and wheel, runs `twine check --strict`, and runs the installed wheel
+  from a clean venv.
+
+**Removed**
+- The unused `web-error.png` screenshot (nothing linked to it).
+
 ## 0.2.0 - 2026-12-06
 
 A new-user walkthrough on a clean venv found that the main path was broken for real files. This

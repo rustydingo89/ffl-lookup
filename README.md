@@ -7,7 +7,7 @@ fine), by ZIP, by radius from a ZIP, or by license number. It also checks whethe
 someone sent you is well formed and listed. It's one small Python package with no runtime
 dependencies, and it comes with a command-line tool, a local web page and a JSON API.
 
-![Searching by name with typos in the local web tool](.github/screenshots/web-search.png)
+![Searching by name with typos in the local web tool](https://raw.githubusercontent.com/rustydingo89/ffl-lookup/main/.github/screenshots/web-search.png)
 
 > Every screenshot uses synthetic demo data: fake dealers marked "(DEMO)", fake ZIPs, and fake
 > states `YY` and `ZZ`. You load the real ATF list on your own machine. No list data is in this
@@ -36,7 +36,7 @@ the file into a local index that answers in milliseconds.
   Street addresses and phones stay hidden unless you ask for them locally (see
   [Addresses](#addresses)).
 - **Library:** the CLI and the web page are thin wrappers around `FFLLookup`. See
-  [docs/LIBRARY.md](docs/LIBRARY.md).
+  [docs/LIBRARY.md](https://github.com/rustydingo89/ffl-lookup/blob/main/docs/LIBRARY.md).
 
 ## Install
 
@@ -44,6 +44,8 @@ the file into a local index that answers in milliseconds.
 pip install git+https://github.com/rustydingo89/ffl-lookup
 ```
 
+Not on PyPI yet; it is packaged and ready (see
+[docs/releasing.md](https://github.com/rustydingo89/ffl-lookup/blob/main/docs/releasing.md)).
 You can also clone the repo and run `pip install .` from it. It needs Python 3.9 or newer and
 has no runtime dependencies. If your shell can't find `ffl-lookup` after installing, use
 `python -m ffl_lookup` instead. It takes the same arguments.
@@ -258,7 +260,7 @@ back button works. When no list is loaded, the page says how to load one.
 
 | Near a ZIP | Check a license | Phone, dark mode |
 | --- | --- | --- |
-| ![Radius search](.github/screenshots/web-radius.png) | ![License check](.github/screenshots/web-license.png) | ![Mobile](.github/screenshots/web-mobile.png) |
+| ![Radius search](https://raw.githubusercontent.com/rustydingo89/ffl-lookup/main/.github/screenshots/web-radius.png) | ![License check](https://raw.githubusercontent.com/rustydingo89/ffl-lookup/main/.github/screenshots/web-license.png) | ![Mobile](https://raw.githubusercontent.com/rustydingo89/ffl-lookup/main/.github/screenshots/web-mobile.png) |
 
 The same server answers:
 
@@ -323,12 +325,12 @@ The tests use only synthetic fixtures (`tests/fixtures/`, `src/ffl_lookup/demo/`
 generate on the fly (tab, cp1252, `.xlsx` and `.zip` versions of the fixture), and a throw-away
 local HTTP server, so they never touch atf.gov. `tools/make_demo_data.py` regenerates the demo
 data, and `tools/make_screenshots.py` captures the screenshots. CI runs ruff and pytest on
-Python 3.9 to 3.13 ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
+Python 3.9 to 3.13 ([`.github/workflows/ci.yml`](https://github.com/rustydingo89/ffl-lookup/blob/main/.github/workflows/ci.yml)).
 
 ## Credits
 
-Built with Grok: see [BUILT-WITH-GROK.md](BUILT-WITH-GROK.md).
+Built with Grok: see [BUILT-WITH-GROK.md](https://github.com/rustydingo89/ffl-lookup/blob/main/BUILT-WITH-GROK.md).
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/rustydingo89/ffl-lookup/blob/main/LICENSE).

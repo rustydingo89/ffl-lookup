@@ -19,6 +19,7 @@ means in practice, and what was *not* done with Grok. All dates are America/Chic
 | 2026-12-06 | Anvil writes the library, CLI, web tool, tests and demo data, checks the code against the real public files, then captures the screenshots and writes the docs. |
 | 2026-12-06 | The owner's review changes two things before release. (1) The first draft fell back to browser automation when ATF declined a scripted download. That was removed entirely: the supported path is now a file the user downloads from atf.gov, plus one plain download attempt. (2) Results became private by default: business name, city, state, license type and number only, with addresses and phones behind a local-only `--show-addresses` flag, because many licensees are home-based. |
 | 2026-12-06 | v0.2.0. The owner asks for every project to be walked through "as a user" and made robust and usable. Anvil hands this repo to a Grok Bot executor helper, which does a clean-venv walkthrough (pip from the git URL and from source, following the README exactly), fixes what broke, and adds the import, fuzzy search, license check, demo and web UI work listed in the changelog. |
+| 2026-12-06 | Week 1 of a weekly improvement cycle ([ROADMAP.md](ROADMAP.md)). A Grok Bot executor helper preps the package for PyPI (metadata, absolute README links, build and `twine check --strict` in CI, a switched-off trusted-publishing workflow) and drops an unused screenshot. Nothing was uploaded; publishing is the owner's call. |
 
 ## How Anvil built it
 

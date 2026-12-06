@@ -34,3 +34,21 @@ jobs:
           ffl-lookup --data-dir "$FFL_LOOKUP_HOME/demo" search "pretend armry" --limit 3
           ffl-lookup --data-dir "$FFL_LOOKUP_HOME/demo" license 9-04-052-01-3C-00001
           ffl-lookup validate tests/fixtures/mini-ffl-list.csv
+
+  package:
+    name: Package build (no upload)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.12'
+      - run: uv build -o dist
+      - run: uvx twine check --strict dist/*
+      - name: Install the wheel in a clean venv and run it
+        run: |
+          uv venv "$RUNNER_TEMP/venv"
+          VIRTUAL_ENV="$RUNNER_TEMP/venv" uv pip install dist/*.whl
+          export FFL_LOOKUP_HOME="$RUNNER_TEMP/ffl"
+          "$RUNNER_TEMP/venv/bin/ffl-lookup" --version
+          "$RUNNER_TEMP/venv/bin/ffl-lookup" demo
