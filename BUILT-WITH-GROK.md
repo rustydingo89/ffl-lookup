@@ -50,6 +50,13 @@ means in practice, and what was *not* done with Grok. All dates are America/Chic
 ## What was not done with Grok
 
 - **No Grok API calls were made, and this tool does not call any.** It has no AI feature. It is
-  built *by* Grok, it does not *use* Grok at runtime.
+  built *by* Grok, it does not *use* Grok at runtime. A 2026-12-06 check confirmed there is
+  still no call to `api.x.ai` in this repo, so no live xAI test was run here.
 - **No Grok Build cloud agent was used.** All code was written by Anvil directly on the box.
 - The CI workflow lives in `.github/workflows/ci.yml` and runs lint and tests on Python 3.9–3.13.
+
+## Live test
+
+December 6, 2026 (America/Chicago). This tool has no runtime xAI / Grok API feature, so no
+live API call was made here. It fetches and searches the public ATF FFL list; it does not
+call `api.x.ai`.
