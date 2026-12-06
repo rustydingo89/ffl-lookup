@@ -8,20 +8,20 @@ import json
 import sys
 
 from . import __version__
-from .api import FetchError, FFLLookup, LookupInputError, SearchResult, StoreError
+from .api import (
+    ADDRESS_FIELDS,
+    PUBLIC_FIELDS,
+    FetchError,
+    FFLLookup,
+    LookupInputError,
+    SearchResult,
+    StoreError,
+)
 
-CSV_FIELDS = [
-    "license",
-    "license_type",
-    "name",
-    "business_name",
-    "street",
-    "city",
-    "state",
-    "zip",
-    "phone",
-    "distance_mi",
-]
+ADDRESS_HELP = (
+    "include street, ZIP, phone and mailing address (local use only; many licensees are "
+    "home-based, so do not publish or host this output)"
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -58,6 +58,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="only license types that can receive a shipped transfer",
     )
     s.add_argument("--limit", type=int, default=25, help="max results (default 25, max 500)")
+    s.add_argument("--show-addresses", action="store_true", help=ADDRESS_HELP)
     fmt = s.add_mutually_exclusive_group()
     fmt.add_argument("--json", action="store_true", help="print JSON")
     fmt.add_argument("--csv", action="store_true", help="print CSV")
@@ -73,12 +74,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="do nothing if the cache is newer than DAYS (handy in cron)",
     )
     u.add_argument("--min-rows", type=int, help="refuse a list smaller than this")
-    u.add_argument(
-        "--browser",
-        choices=["auto", "always", "never"],
-        default="auto",
-        help="drive Chrome via Playwright when ATF refuses plain requests (default auto)",
-    )
     u.add_argument("--json", action="store_true")
 
     st = sub.add_parser("status", help="show what is cached")
@@ -101,24 +96,34 @@ def _print_table(result: SearchResult, out) -> None:
         return
     show_dist = any(d.distance_mi is not None for d in result.dealers)
     for d in result.dealers:
-        head = d.business_name or d.name
         dist = f"  {d.distance_mi:>5.1f} mi" if d.distance_mi is not None else ""
         print(f"{d.license}  [{d.license_type}]{dist}", file=out)
-        print(f"  {head}", file=out)
-        if d.business_name and d.name and d.business_name.upper() != d.name.upper():
-            print(f"  ({d.name})", file=out)
-        print(f"  {d.street}, {d.city}, {d.state} {d.zip or ''}  {d.phone}".rstrip(), file=out)
+        print(f"  {d.business_name}", file=out)
+        if d.addresses_included:
+            if d.licensee_name and d.licensee_name.upper() != d.business_name.upper():
+                print(f"  ({d.licensee_name})", file=out)
+            print(f"  {d.street}, {d.city}, {d.state} {d.zip or ''}  {d.phone}".rstrip(), file=out)
+            mail = f"{d.mail_street}, {d.mail_city}, {d.mail_state} {d.mail_zip or ''}".strip()
+            if d.mail_street and d.mail_street != d.street:
+                print(f"  mail: {mail}", file=out)
+        else:
+            print(f"  {d.city}, {d.state}", file=out)
     tail = f"{result.count} shown"
     if result.truncated:
         tail += f" of {result.total} (raise --limit to see more)"
     print(f"\n{tail}." + (" Distances are ZIP-centroid estimates." if show_dist else ""), file=out)
     for note in result.notes:
         if not note.startswith("Distances"):
-            print(f"note: {note}", file=out)
+            print(
+                f"note: {note.replace('hidden by default', 'hidden (see --show-addresses)')}",
+                file=out,
+            )
 
 
 def _print_csv(result: SearchResult, out) -> None:
-    w = csv.DictWriter(out, fieldnames=CSV_FIELDS, extrasaction="ignore", lineterminator="\n")
+    show = any(d.addresses_included for d in result.dealers)
+    fields = list(PUBLIC_FIELDS) + (list(ADDRESS_FIELDS) if show else [])
+    w = csv.DictWriter(out, fieldnames=fields, extrasaction="ignore", lineterminator="\n")
     w.writeheader()
     for d in result.dealers:
         w.writerow(d.to_dict())
@@ -141,6 +146,7 @@ def run(argv: list, out=None, err=None) -> int:
                 types=args.types,
                 transfer_capable=args.transfer_capable,
                 limit=args.limit,
+                include_addresses=args.show_addresses,
             )
             if args.json:
                 json.dump(result.to_dict(), out, indent=2)
@@ -158,7 +164,6 @@ def run(argv: list, out=None, err=None) -> int:
                 zcta_file=args.zcta_file,
                 max_age_days=args.max_age,
                 min_rows=args.min_rows,
-                use_browser=args.browser,
                 log=log,
             )
             if report is None:

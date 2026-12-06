@@ -1,16 +1,17 @@
-"""Download the current ATF FFL list and the Census ZIP centroids at run time.
+"""Download the ATF FFL list and the Census ZIP centroids at run time.
 
-Nothing here is bundled with the package; every call goes to the public source.
+Nothing here is bundled with the package.
 
-ATF publishes one CSV per month at a predictable address
-(``.../ffl/MMYY-ffl-list.csv``). Their CDN often answers plain scripted requests
-with HTTP 403, so the fetcher tries, in order:
+**The ATF list: download it yourself (the primary path).** ATF publishes the
+complete list of FFLs once a month on its Federal Firearms Listings page. Save
+the newest ``MMYY-ffl-list.csv`` from that page in your browser and pass it to
+``ffl-lookup update --ffl-file``. ``fetch_atf`` also makes one plain, direct
+download attempt per recent month. ATF's site often declines scripted
+requests; when it does, ``fetch_atf`` stops and says to use the manual path.
+It does not retry with other tools.
 
-1. a plain HTTPS request with ordinary browser headers;
-2. optionally, a real Chrome window driven by Playwright (``pip install
-   "ffl-lookup[browser]"``, run under ``xvfb-run`` on a server);
-3. otherwise it stops with a clear message telling you to download the file in
-   a browser and pass it with ``--ffl-file``.
+**ZIP centroids** come from the U.S. Census Bureau ZCTA Gazetteer, which
+allows direct downloads.
 
 Every download is validated (size and header) and written atomically, so a bad
 download never replaces a good file.
@@ -35,9 +36,10 @@ CENSUS_URL = (
 )
 ATF_MIN_BYTES = 5_000_000
 CENSUS_MIN_BYTES = 100_000
-USER_AGENT = (
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
-    "Chrome/124.0 Safari/537.36 ffl-lookup/0.1"
+USER_AGENT = "ffl-lookup/0.1 (+https://github.com/rustydingo89/ffl-lookup)"
+MANUAL_HINT = (
+    "Download the newest list in your browser from the ATF Federal Firearms Listings page "
+    f"({ATF_PAGE}), then run: ffl-lookup update --ffl-file <path to MMYY-ffl-list.csv>"
 )
 
 
@@ -86,79 +88,36 @@ def looks_like_ffl_csv(data: bytes, min_bytes: int) -> bool:
     return len(data) >= min_bytes and data.lstrip(b"\xef\xbb\xbf").startswith(b"LIC_REGN")
 
 
-def _browser_get(url: str) -> tuple:
-    """Fetch through a real Chrome window. Returns (status, bytes)."""
-    try:
-        from playwright.sync_api import sync_playwright
-    except ImportError as exc:
-        raise FetchError("playwright is not installed") from exc
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch(
-            channel="chrome",
-            headless=False,
-            args=["--disable-blink-features=AutomationControlled"],
-        )
-        try:
-            page = browser.new_context().new_page()
-            resp = page.goto(ATF_PAGE, wait_until="domcontentloaded", timeout=90_000)
-            if not resp or resp.status != 200:
-                raise FetchError(f"ATF listings page returned HTTP {resp.status if resp else '?'}")
-            status, text = page.evaluate(
-                "async u => { const r = await fetch(u); "
-                "return [r.status, r.ok ? await r.text() : '']; }",
-                url,
-            )
-            return status, text.encode("utf-8")
-        finally:
-            browser.close()
-
-
 def fetch_atf(
     dest_dir: str | Path,
     *,
     today: dt.date | None = None,
     url_template: str | None = None,
     min_bytes: int | None = None,
-    use_browser: str = "auto",
     log=lambda msg: None,
 ) -> Downloaded:
-    """Download the newest ATF FFL CSV into ``dest_dir`` and return where it landed.
+    """Try a direct download of the newest ATF FFL CSV into ``dest_dir``.
 
-    ``use_browser``: ``"auto"`` (only after a plain request is refused), ``"always"``
-    or ``"never"``.
+    Tries this month and the two before. If ATF declines the request (401/403)
+    or nothing valid is found, raises ``FetchError`` whose message explains the
+    manual ``--ffl-file`` path.
     """
     dest_dir = Path(dest_dir)
     url_template = url_template or ATF_FILE_URL
     min_bytes = ATF_MIN_BYTES if min_bytes is None else min_bytes
-    refused = False
     for code in month_codes(today):
         url = url_template.format(code=code)
-        data, status = b"", 0
-        if use_browser != "always":
-            status, data = _http_get(url)
-            log(f"{code}: HTTP {status}")
-            if status in (401, 403):
-                refused = True
-        if use_browser == "always" or (status in (401, 403) and use_browser == "auto"):
-            try:
-                status, data = _browser_get(url)
-                log(f"{code} (browser): HTTP {status}")
-            except FetchError as exc:
-                log(f"browser fetch unavailable: {exc}")
+        status, data = _http_get(url)
+        log(f"{code}: HTTP {status}")
+        if status in (401, 403):
+            raise FetchError("ATF's site declined the direct download. " + MANUAL_HINT)
         if status == 200 and looks_like_ffl_csv(data, min_bytes):
             path = dest_dir / f"{code}-ffl-list.csv"
             _write_atomic(path, data)
             return Downloaded(path, url, code)
         if status == 200:
             log(f"{code}: downloaded but it did not look like the FFL list; ignoring")
-    hint = ""
-    if refused:
-        hint = (
-            " ATF's site refused scripted requests. Download the newest list in a browser from "
-            f"{ATF_PAGE} and run `ffl-lookup update --ffl-file <that file>`, or install the "
-            'browser extra (pip install "ffl-lookup[browser]") and run under xvfb-run.'
-        )
-    raise FetchError("Could not fetch a valid ATF FFL list." + hint)
+    raise FetchError("Could not download a valid ATF FFL list. " + MANUAL_HINT)
 
 
 def fetch_centroids(

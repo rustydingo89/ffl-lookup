@@ -40,24 +40,84 @@ class LookupInputError(ValueError):
     """The search input was invalid. The message is safe to show to the user."""
 
 
+ADDRESS_NOTE = (
+    "Addresses and phone numbers are hidden by default. Many licensees work from home, so a "
+    "premise address is often a private residence."
+)
+
+# Fields every result carries. Nothing here locates a person's home.
+PUBLIC_FIELDS = (
+    "license",
+    "license_type",
+    "license_type_name",
+    "business_name",
+    "city",
+    "state",
+    "distance_mi",
+)
+# Only with ``include_addresses=True`` (local CLI ``--show-addresses``, or an explicit opt-in
+# in a wrapper). The web tool never sets it.
+ADDRESS_FIELDS = (
+    "licensee_name",
+    "street",
+    "zip",
+    "phone",
+    "mail_street",
+    "mail_city",
+    "mail_state",
+    "mail_zip",
+    "lat",
+    "lon",
+)
+
+
 @dataclass
 class Dealer:
+    """One licensee. Address fields are ``None`` unless addresses were requested."""
+
     license: str
     license_type: str
     license_type_name: str
-    name: str
     business_name: str
-    street: str
     city: str
     state: str
-    zip: str | None
-    phone: str
     distance_mi: float | None = None
+    licensee_name: str | None = None
+    street: str | None = None
+    zip: str | None = None
+    phone: str | None = None
+    mail_street: str | None = None
+    mail_city: str | None = None
+    mail_state: str | None = None
+    mail_zip: str | None = None
     lat: float | None = None
     lon: float | None = None
+    addresses_included: bool = False
+
+    @classmethod
+    def from_row(cls, row: dict, include_addresses: bool) -> Dealer:
+        # ATF leaves BUSINESS_NAME blank for many licensees; the licensee name is the
+        # name on the public license, so it stands in as the display name.
+        display = row.get("business_name") or row.get("name") or ""
+        d = cls(
+            license=row["license"],
+            license_type=row["license_type"],
+            license_type_name=row["license_type_name"],
+            business_name=display,
+            city=row.get("city") or "",
+            state=row.get("state") or "",
+            distance_mi=row.get("distance_mi"),
+        )
+        if include_addresses:
+            d.licensee_name = row.get("name")
+            for key in ADDRESS_FIELDS[1:]:
+                setattr(d, key, row.get(key))
+            d.addresses_included = True
+        return d
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        keys = PUBLIC_FIELDS + (ADDRESS_FIELDS if self.addresses_included else ())
+        return {k: getattr(self, k) for k in keys}
 
 
 @dataclass
@@ -93,6 +153,7 @@ class SearchResult:
             "total": self.total,
             "truncated": self.truncated,
             "results": [d.to_dict() for d in self.dealers],
+            "addresses_included": any(d.addresses_included for d in self.dealers),
             "data": self.data.to_dict() if self.data else None,
             "notes": self.notes,
             "disclaimer": DISCLAIMER,
@@ -149,7 +210,6 @@ class FFLLookup:
         zcta_file: str | Path | None = None,
         max_age_days: float | None = None,
         min_rows: int | None = None,
-        use_browser: str = "auto",
         log=lambda msg: None,
     ) -> UpdateReport | None:
         """Fetch what is not supplied, build the cache, and swap it in.
@@ -174,7 +234,7 @@ class FFLLookup:
             default_min = 1
         else:
             log("Fetching the ATF FFL list...")
-            got = fetch.fetch_atf(raw, use_browser=use_browser, log=log)
+            got = fetch.fetch_atf(raw, log=log)
             ffl_path, code = got.path, got.code
             default_min = 10_000
         if zcta_file:
@@ -227,6 +287,7 @@ class FFLLookup:
         types: list | tuple | None = None,
         transfer_capable: bool = False,
         limit: int = 25,
+        include_addresses: bool = False,
     ) -> SearchResult:
         """Search by ZIP, radius from a ZIP, license number (full or partial), name or state.
 
@@ -235,6 +296,10 @@ class FFLLookup:
         wildcards, or a 5-digit sequence number; ``contains=True`` matches any
         substring instead. ``transfer_capable`` keeps only license types that
         can receive a shipped transfer.
+
+        Results carry only business name, city, state, license type and number
+        (plus distance) unless ``include_addresses=True``. Leave it off for
+        anything hosted or shared: many licensees are home-based.
         """
         try:
             limit = int(limit)
@@ -270,12 +335,14 @@ class FFLLookup:
                 raise LookupInputError(str(exc)) from exc
             age = st.age_days()
             data = self.status()
-        dealers = [Dealer(**r) for r in rows]
+        dealers = [Dealer.from_row(r, include_addresses) for r in rows]
         notes = []
         if age is not None and age > STALE_AFTER_DAYS:
             notes.append(f"The cache is {int(age)} days old. Run `ffl-lookup update`.")
         if radius is not None:
             notes.append("Distances are ZIP-centroid estimates.")
+        if not include_addresses:
+            notes.append(ADDRESS_NOTE)
         echo = {
             k: v
             for k, v in {
@@ -310,6 +377,8 @@ def _prune(raw: Path, keep: int = 2) -> None:
 
 
 __all__ = [
+    "ADDRESS_FIELDS",
+    "PUBLIC_FIELDS",
     "Dealer",
     "DataStatus",
     "FFLLookup",

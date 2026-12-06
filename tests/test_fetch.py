@@ -5,6 +5,7 @@ import io
 import threading
 import zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 
 import pytest
 
@@ -64,7 +65,6 @@ def test_fetch_atf_falls_back_to_earlier_months(server, tmp_path):
         today=dt.date(2026, 12, 6),
         url_template=base + "/ffl/{code}-ffl-list.csv",
         min_bytes=10,
-        use_browser="never",
     )
     assert got.code == "1126" and got.path.name == "1126-ffl-list.csv"
     assert got.path.read_bytes() == FAKE_CSV
@@ -81,7 +81,6 @@ def test_fetch_atf_rejects_html_and_tiny_files(server, tmp_path):
             today=dt.date(2026, 12, 6),
             url_template=base + "/ffl/{code}-ffl-list.csv",
             min_bytes=10_000,
-            use_browser="never",
         )
     assert not list(tmp_path.glob("*.csv"))
 
@@ -92,52 +91,45 @@ def test_fetch_atf_403_gives_a_helpful_message(server, tmp_path):
         routes[f"/ffl/{code}-ffl-list.csv"] = (403, b"denied")
     with pytest.raises(FetchError, match="--ffl-file"):
         fetch.fetch_atf(
-            tmp_path,
-            today=dt.date(2026, 12, 6),
-            url_template=base + "/ffl/{code}-ffl-list.csv",
-            use_browser="never",
+            tmp_path, today=dt.date(2026, 12, 6), url_template=base + "/ffl/{code}-ffl-list.csv"
         )
 
 
-def test_fetch_atf_browser_fallback(server, tmp_path, monkeypatch):
+def test_fetch_atf_stops_at_the_first_refusal(server, tmp_path):
     routes, base = server
     routes["/ffl/1226-ffl-list.csv"] = (403, b"denied")
-    monkeypatch.setattr(fetch, "_browser_get", lambda url: (200, FAKE_CSV))
-    got = fetch.fetch_atf(
-        tmp_path,
-        today=dt.date(2026, 12, 6),
-        url_template=base + "/ffl/{code}-ffl-list.csv",
-        min_bytes=10,
-    )
-    assert got.code == "1226"
-
-
-def test_fetch_atf_browser_unavailable_is_not_fatal(server, tmp_path, monkeypatch):
-    routes, base = server
-    routes["/ffl/1226-ffl-list.csv"] = (403, b"denied")
-
-    def boom(url):
-        raise FetchError("playwright is not installed")
-
-    monkeypatch.setattr(fetch, "_browser_get", boom)
+    routes["/ffl/1126-ffl-list.csv"] = (200, FAKE_CSV)  # never reached
     logs = []
-    with pytest.raises(FetchError):
+    with pytest.raises(FetchError, match="in your browser"):
         fetch.fetch_atf(
             tmp_path,
             today=dt.date(2026, 12, 6),
             url_template=base + "/ffl/{code}-ffl-list.csv",
+            min_bytes=10,
             log=logs.append,
         )
-    assert any("browser fetch unavailable" in m for m in logs)
+    assert logs == ["1226: HTTP 403"]
+    assert not list(tmp_path.glob("*.csv"))
+
+
+def test_no_browser_automation_in_the_package():
+    import ffl_lookup
+
+    pkg = Path(ffl_lookup.__file__).parent
+    text = "".join(p.read_text() for p in pkg.rglob("*.py")).lower()
+    assert "playwright" not in text
+    assert "selenium" not in text
+    assert "mozilla/5.0" not in text  # honest User-Agent
+
+
+def test_user_agent_identifies_the_tool():
+    assert fetch.USER_AGENT.startswith("ffl-lookup/")
 
 
 def test_network_error_is_a_fetch_error(tmp_path):
     with pytest.raises(FetchError, match="Network error"):
         fetch.fetch_atf(
-            tmp_path,
-            today=dt.date(2026, 12, 6),
-            url_template="http://127.0.0.1:9/{code}.csv",
-            use_browser="never",
+            tmp_path, today=dt.date(2026, 12, 6), url_template="http://127.0.0.1:9/{code}.csv"
         )
 
 
@@ -174,11 +166,11 @@ def test_update_downloads_both_and_builds(server, tmp_path, fixtures, monkeypatc
     ffl = FFLLookup(tmp_path)
     # The real default minimum (10,000 dealers) protects a live update from a truncated list.
     with pytest.raises(Exception, match="minimum"):
-        ffl.update(use_browser="never")
-    report = ffl.update(use_browser="never", min_rows=1)
+        ffl.update()
+    report = ffl.update(min_rows=1)
     assert report.dealers == 1
     assert ffl.search(zip="00101", radius=5).total == 1
     assert ffl.status().list_code == "1226"
     # A second update reuses the downloaded Gazetteer.
     routes.pop("/census/2026/gaz.zip")
-    assert ffl.update(use_browser="never", min_rows=1).dealers == 1
+    assert ffl.update(min_rows=1).dealers == 1

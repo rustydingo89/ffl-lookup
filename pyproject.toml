@@ -19,9 +19,6 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-# Only needed when ATF's CDN refuses plain HTTP and you want the fetcher to
-# drive a real Chrome window instead. See README, "Fetching the ATF list".
-browser = ["playwright>=1.40"]
 dev = ["pytest>=7", "pytest-cov", "ruff>=0.5"]
 
 [project.scripts]
