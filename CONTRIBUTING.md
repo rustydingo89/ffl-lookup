@@ -1,0 +1,18 @@
+# Contributing
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -e '.[dev]'
+ruff check . && ruff format --check .
+pytest
+```
+
+Rules for this repo:
+
+- **No real ATF data, ever.** Tests and screenshots use the synthetic files in `tests/fixtures/`
+  and `examples/demo/` (fake names ending in "(DEMO)", fake ZIPs, fake states `YY`/`ZZ`).
+  Regenerate the demo set with `python tools/make_demo_data.py`.
+- Keep the core (`api.py`, `fetch.py`, `store.py`, `licenses.py`, `geo.py`) free of CLI and web
+  code. The CLI and web server call `FFLLookup` and nothing else.
+- No runtime dependencies. Playwright is an optional extra for the fetcher only.
+- Add a test with every behavior change.
