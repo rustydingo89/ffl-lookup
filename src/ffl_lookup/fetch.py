@@ -36,7 +36,7 @@ CENSUS_URL = (
 )
 ATF_MIN_BYTES = 5_000_000
 CENSUS_MIN_BYTES = 100_000
-USER_AGENT = "ffl-lookup/0.1 (+https://github.com/rustydingo89/ffl-lookup)"
+USER_AGENT = "ffl-lookup/0.2 (+https://github.com/rustydingo89/ffl-lookup)"
 MANUAL_HINT = (
     "Download the newest list in your browser from the ATF Federal Firearms Listings page "
     f"({ATF_PAGE}), then run: ffl-lookup update --ffl-file <path to MMYY-ffl-list.csv>"

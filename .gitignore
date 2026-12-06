@@ -8,10 +8,16 @@ __pycache__/
 dist/
 build/
 # Real ATF data is never committed. Only the synthetic files in tests/fixtures
-# and examples/demo are tracked.
+# and src/ffl_lookup/demo are tracked. ATF names its files like
+# 0126-ffl-list_complete.txt / .xlsx, older ones MMYY-ffl-list.csv.
 *.sqlite
+*.sqlite-journal
+*.building
 /data/
 /ffl-data/
-*-ffl-list.csv
-!tests/fixtures/*-ffl-list.csv
-!examples/demo/*-ffl-list.csv
+*ffl-list*
+*ffl_list*
+*.xlsx
+*Gaz_zcta*
+!tests/fixtures/*
+!src/ffl_lookup/demo/*

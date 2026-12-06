@@ -19,7 +19,8 @@ SQL ``LIKE`` pattern.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+import unicodedata
+from dataclasses import dataclass, field
 
 # Width of each part, in order.
 WIDTHS = (1, 2, 3, 2, 2, 5)
@@ -132,7 +133,7 @@ def _check_part(token: str, index: int, partial_ok: bool = False) -> str | None:
         # The last part may be cut short: "1-57-01" matches counties 010-019.
         ok = bool(re.fullmatch(r"[0-9]", token)) if index == 4 else token.isdigit()
         if not ok:
-            raise LicenseError(f"Part {index + 1} ('{token}') should be digits.")
+            raise LicenseError(f"Part {index + 1} ('{token}') should be digits." + _o_hint(token))
         return token
     if len(token) != width:
         raise LicenseError(
@@ -143,8 +144,31 @@ def _check_part(token: str, index: int, partial_ok: bool = False) -> str | None:
         if not re.fullmatch(r"[0-9][A-Z0-9]", token):
             raise LicenseError(f"Expiration code '{token}' should look like 7M.")
     elif not token.isdigit():
-        raise LicenseError(f"Part {index + 1} ('{token}') should be digits.")
+        raise LicenseError(f"Part {index + 1} ('{token}') should be digits." + _o_hint(token))
     return token
+
+
+def _o_hint(token: str) -> str:
+    return " (Is that a letter O instead of a zero?)" if "O" in token.upper() else ""
+
+
+# Dashes people paste from documents and email: hyphen, en dash, em dash, minus, etc.
+_DASHES = re.compile("[\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe58\ufe63\uff0d]")
+# "FFL# 1-57-...", "FFL No. 1-57-...", "License: 1-57-...", "Lic #1-57-..."
+_PREFIX = re.compile(
+    r"^\s*(?:(?:FFL|LICENSE|LIC)\s*(?:NO\.?|NUMBER|NUM|#)?|NO\.?|#)\s*[:#]?\s*", re.IGNORECASE
+)
+
+
+def normalize_input(raw: str | None) -> str:
+    """Clean up what a person pasted: odd dashes, full-width characters, an ``FFL#`` label.
+
+    The result still has to go through :func:`parse_query`; this only removes noise.
+    """
+    text = unicodedata.normalize("NFKC", raw or "")
+    text = _DASHES.sub("-", text).strip()
+    text = _PREFIX.sub("", text, count=1) if _PREFIX.match(text) else text
+    return text.strip().strip(".,;:")
 
 
 def parse_query(raw: str, contains: bool = False) -> LicenseQuery:
@@ -161,11 +185,14 @@ def parse_query(raw: str, contains: bool = False) -> LicenseQuery:
         X-XX-XXX-XX-XX-12345   wildcards everywhere except the sequence
         --contains 701         substring of the compact form
     """
-    text = (raw or "").strip()
+    text = normalize_input(raw)
     if not text:
         raise LicenseError("Enter a license number.")
     if len(text) > 40 or not _VALID.match(text):
-        raise LicenseError("That does not look like a license number.")
+        raise LicenseError(
+            "That does not look like a license number. An FFL number has six parts, like "
+            "1-57-017-01-7M-12345."
+        )
 
     if contains:
         compact = re.sub(r"[^0-9A-Za-z]", "", text).upper()
@@ -190,7 +217,15 @@ def parse_query(raw: str, contains: bool = False) -> LicenseQuery:
         else:
             # Compact prefix like "15701": slice greedily by width.
             if not re.fullmatch(r"[0-9A-Z]+", compact) or len(compact) > sum(WIDTHS):
-                raise LicenseError("That does not look like a license number.")
+                raise LicenseError(
+                    "That does not look like a license number. An FFL number has six parts, "
+                    "like 1-57-017-01-7M-12345."
+                )
+            if not compact[0].isdigit():
+                raise LicenseError(
+                    f"'{tokens[0]}' is not a license number: they start with a region digit, "
+                    "like 1-57-017-01-7M-12345. To search by name, use a name search."
+                )
             tokens, pos = [], 0
             for width in WIDTHS:
                 if pos >= len(compact):
@@ -211,3 +246,91 @@ def parse_query(raw: str, contains: bool = False) -> LicenseQuery:
     if not trimmed:
         raise LicenseError("Give at least one real part of the number.")
     return LicenseQuery("prefix", tuple(trimmed), text.upper())
+
+
+# --------------------------------------------------------------------------- validation
+
+PART_NAMES = (
+    "region",
+    "district",
+    "county",
+    "license_type",
+    "expiration_code",
+    "sequence",
+)
+
+
+@dataclass
+class LicenseCheck:
+    """The result of :func:`validate`: is this a well-formed, complete FFL number?
+
+    ``valid`` means the format is right (six parts, right widths, a known license
+    type). It does not mean the license exists or is current: look it up in the
+    list for that.
+    """
+
+    input: str
+    valid: bool
+    normalized: str = ""
+    parts: dict = field(default_factory=dict)
+    license_type_name: str = ""
+    transfer_capable: bool = False
+    problems: list = field(default_factory=list)
+
+    def to_dict(self) -> dict:
+        return {
+            "input": self.input,
+            "valid": self.valid,
+            "normalized": self.normalized,
+            "parts": self.parts,
+            "license_type_name": self.license_type_name,
+            "transfer_capable": self.transfer_capable,
+            "problems": self.problems,
+        }
+
+
+def validate(raw: str | None) -> LicenseCheck:
+    """Check that ``raw`` is one complete FFL number and return its parts.
+
+    Accepts the same spellings as :func:`parse_query` (dashes, spaces, no
+    separators, odd dashes, an ``FFL#`` label) but no wildcards and nothing cut
+    short.
+    """
+    text = (raw or "").strip()
+    try:
+        q = parse_query(text)
+    except LicenseError as exc:
+        return LicenseCheck(text, False, problems=[str(exc)])
+    if q.mode == "sequence":
+        return LicenseCheck(
+            text,
+            False,
+            problems=["That is only the 5-digit sequence number. A full number has six parts."],
+        )
+    if not q.exact:
+        missing = len(WIDTHS) - len([p for p in q.parts if p is not None])
+        return LicenseCheck(
+            text,
+            False,
+            problems=[
+                f"That is a partial number ({missing} part{'s' if missing != 1 else ''} missing "
+                "or wildcarded). A full number looks like 1-57-017-01-7M-12345."
+            ],
+        )
+    parts = dict(zip(PART_NAMES, q.parts))
+    number = "-".join(q.parts)
+    problems = []
+    if parts["region"] == "0":
+        problems.append("Region 0 does not exist; ATF regions are 1 to 9.")
+    ltype = parts["license_type"]
+    if ltype not in LICENSE_TYPES:
+        problems.append(f"License type {ltype} is not a known FFL type (01-03, 06-11).")
+    return LicenseCheck(
+        text,
+        not problems,
+        number,
+        parts,
+        LICENSE_TYPES.get(ltype, ""),
+        ltype in TRANSFER_TYPES,
+        problems,
+    )

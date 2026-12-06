@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ffl-lookup"
-version = "0.1.0"
+version = "0.2.0"
 description = "Search the public ATF FFL list by ZIP, radius or license number. CLI plus a tiny self-hostable web tool."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -28,7 +28,7 @@ ffl-lookup = "ffl_lookup.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-ffl_lookup = ["web/*.html"]
+ffl_lookup = ["web/*.html", "demo/*.csv", "demo/*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

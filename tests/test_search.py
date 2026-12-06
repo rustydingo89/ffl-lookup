@@ -28,7 +28,7 @@ def test_status_when_missing(tmp_path):
 
 
 def test_search_without_cache(tmp_path):
-    with pytest.raises(StoreError, match="ffl-lookup update"):
+    with pytest.raises(StoreError, match="ffl-lookup import"):
         FFLLookup(tmp_path / "nothing").search(zip="00101")
 
 

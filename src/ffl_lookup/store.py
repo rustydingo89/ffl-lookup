@@ -8,18 +8,19 @@ replaces a good cache. ``search`` is read-only.
 
 from __future__ import annotations
 
-import csv
 import datetime as dt
+import json
 import os
 import re
 import sqlite3
+import zipfile
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import geo, licenses
+from . import atflist, fuzzy, geo, licenses
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
@@ -47,16 +48,18 @@ CREATE INDEX dealers_license ON dealers (license);
 CREATE INDEX dealers_zip ON dealers (zip);
 CREATE INDEX dealers_state ON dealers (state);
 CREATE INDEX dealers_geo ON dealers (lat, lon);
+-- Fuzzy search: every word of the licensee name, business name and city, and the
+-- character trigrams of each distinct word, so a typo still finds its word.
+CREATE TABLE words (word TEXT NOT NULL, dealer_id INTEGER NOT NULL, field INTEGER NOT NULL);
+CREATE TABLE grams (gram TEXT NOT NULL, word TEXT NOT NULL);
+"""
+INDEXES_AFTER_LOAD = """
+CREATE INDEX words_word ON words (word);
+CREATE INDEX grams_gram ON grams (gram);
 """
 
-REQUIRED_COLUMNS = (
-    "LIC_REGN",
-    "LIC_DIST",
-    "LIC_CNTY",
-    "LIC_TYPE",
-    "LIC_XPRDTE",
-    "LIC_SEQN",
-)
+REQUIRED_COLUMNS = atflist.REQUIRED_COLUMNS
+FIELD_NAME, FIELD_BUSINESS, FIELD_CITY = 0, 1, 2
 
 
 class StoreError(RuntimeError):
@@ -69,17 +72,10 @@ class BuildReport:
     zips: int
     dealers_without_location: int
     skipped_rows: int
+    import_report: atflist.ImportReport | None = None
 
 
-def format_phone(value: str | None) -> str:
-    digits = re.sub(r"\D", "", value or "")
-    if len(digits) == 10:
-        return f"({digits[:3]}) {digits[3:6]}-{digits[6:]}"
-    return digits
-
-
-def _clean(value: str | None) -> str:
-    return re.sub(r"\s+", " ", (value or "").strip())
+format_phone = atflist.format_phone
 
 
 def build(
@@ -91,8 +87,13 @@ def build(
     list_code: str = "",
     min_rows: int = 1,
     now: dt.datetime | None = None,
+    extra_meta: dict | None = None,
 ) -> BuildReport:
-    """Build (or rebuild) the cache. Raises ``StoreError`` and leaves the old cache alone."""
+    """Build (or rebuild) the cache. Raises ``StoreError`` and leaves the old cache alone.
+
+    ``ffl_csv`` may be any list format :mod:`ffl_lookup.atflist` reads (tab-separated
+    ``.txt``, ``.csv``, ``.xlsx`` or a ``.zip`` of one of them).
+    """
     db_path = Path(db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = db_path.with_name(db_path.name + ".building")
@@ -105,98 +106,64 @@ def build(
                 con.executemany(
                     "INSERT OR REPLACE INTO zips VALUES (?,?,?)", geo.read_centroids(centroid_file)
                 )
-            except ValueError as exc:
-                raise StoreError(str(exc)) from exc
+            except (ValueError, UnicodeDecodeError, zipfile.BadZipFile) as exc:
+                raise StoreError(f"ZIP-centroid file: {exc}") from exc
             n_zips = con.execute("SELECT COUNT(*) FROM zips").fetchone()[0]
             if n_zips == 0:
                 raise StoreError("The ZIP-centroid file had no usable rows.")
 
-            added, skipped = _load_dealers(con, ffl_csv)
+            try:
+                report, rows = atflist.read(ffl_csv)
+                added = _load_dealers(con, rows)
+            except atflist.ListFormatError as exc:
+                raise StoreError(str(exc)) from exc
             if added < min_rows:
                 raise StoreError(
-                    f"Only {added} dealers loaded (minimum {min_rows}). "
+                    f"Only {added:,} dealers loaded (minimum {min_rows:,}). "
                     "Keeping the previous cache. Is this the right file?"
                 )
+            _index_words(con)
+            con.executescript(INDEXES_AFTER_LOAD)
             con.execute(
                 "UPDATE dealers SET lat = (SELECT lat FROM zips WHERE zips.zip = dealers.zip),"
                 " lon = (SELECT lon FROM zips WHERE zips.zip = dealers.zip)"
             )
             nowstamp = (now or dt.datetime.now(dt.timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            missing = con.execute("SELECT COUNT(*) FROM dealers WHERE lat IS NULL").fetchone()[0]
             meta = {
                 "schema": str(SCHEMA_VERSION),
                 "built_at": nowstamp,
                 "source": source or Path(str(ffl_csv)).name,
-                "list_code": list_code,
+                "list_code": list_code or report.list_code,
                 "dealer_count": str(added),
                 "zip_count": str(n_zips),
+                "sha256": report.sha256,
+                "format": report.format,
+                "without_location": str(missing),
+                "import_report": json.dumps(report.to_dict()),
+                **(extra_meta or {}),
             }
             con.executemany("INSERT INTO meta VALUES (?,?)", meta.items())
-            missing = con.execute("SELECT COUNT(*) FROM dealers WHERE lat IS NULL").fetchone()[0]
             con.commit()
         os.replace(tmp, db_path)
     except Exception:
         tmp.unlink(missing_ok=True)
         raise
-    return BuildReport(added, n_zips, missing, skipped)
+    return BuildReport(added, n_zips, missing, report.rows_skipped, report)
 
 
-def _load_dealers(con: sqlite3.Connection, ffl_csv: str | Path) -> tuple:
-    added = skipped = 0
-    with open(ffl_csv, encoding="utf-8-sig", errors="replace", newline="") as fh:
-        reader = csv.DictReader(fh)
-        fields = {f.strip().upper(): f for f in (reader.fieldnames or [])}
-        missing = [c for c in REQUIRED_COLUMNS if c not in fields]
-        if missing:
-            raise StoreError(
-                "This does not look like the ATF FFL list; missing columns: " + ", ".join(missing)
-            )
-
-        def col(row, name):
-            key = fields.get(name)
-            return row.get(key) if key else ""
-
-        batch = []
-        for row in reader:
-            try:
-                number = licenses.format_license(
-                    col(row, "LIC_REGN"),
-                    col(row, "LIC_DIST"),
-                    col(row, "LIC_CNTY"),
-                    col(row, "LIC_TYPE"),
-                    col(row, "LIC_XPRDTE"),
-                    col(row, "LIC_SEQN"),
-                )
-            except AttributeError:
-                skipped += 1
-                continue
-            if not re.fullmatch(r"\d-\d\d-\d\d\d-\d\d-[0-9A-Z]{2}-\d{5}", number):
-                skipped += 1
-                continue
-            batch.append(
-                (
-                    number,
-                    number.split("-")[3],
-                    number.split("-")[4],
-                    _clean(col(row, "LICENSE_NAME")),
-                    _clean(col(row, "BUSINESS_NAME")),
-                    _clean(col(row, "PREMISE_STREET")),
-                    _clean(col(row, "PREMISE_CITY")),
-                    _clean(col(row, "PREMISE_STATE")).upper(),
-                    geo.normalize_zip(col(row, "PREMISE_ZIP_CODE")),
-                    format_phone(col(row, "VOICE_PHONE")),
-                    _clean(col(row, "MAIL_STREET")),
-                    _clean(col(row, "MAIL_CITY")),
-                    _clean(col(row, "MAIL_STATE")).upper(),
-                    geo.normalize_zip(col(row, "MAIL_ZIP_CODE")),
-                )
-            )
-            added += 1
-            if len(batch) >= 5000:
-                _insert(con, batch)
-                batch = []
-        if batch:
+def _load_dealers(con: sqlite3.Connection, rows) -> int:
+    added = 0
+    batch = []
+    for row in rows:
+        batch.append(row)
+        added += 1
+        if len(batch) >= 5000:
             _insert(con, batch)
-    return added, skipped
+            batch = []
+    if batch:
+        _insert(con, batch)
+    return added
 
 
 def _insert(con: sqlite3.Connection, batch: list) -> None:
@@ -205,6 +172,27 @@ def _insert(con: sqlite3.Connection, batch: list) -> None:
         " city, state, zip, phone, mail_street, mail_city, mail_state, mail_zip)"
         " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         batch,
+    )
+
+
+def _index_words(con: sqlite3.Connection) -> None:
+    vocab = set()
+    batch = []
+    for dealer_id, name, business, city in con.execute(
+        "SELECT id, name, business_name, city FROM dealers"
+    ).fetchall():
+        for field_no, text in ((FIELD_NAME, name), (FIELD_BUSINESS, business), (FIELD_CITY, city)):
+            for word in set(fuzzy.words(text)):
+                batch.append((word, dealer_id, field_no))
+                vocab.add(word)
+        if len(batch) >= 20000:
+            con.executemany("INSERT INTO words VALUES (?,?,?)", batch)
+            batch = []
+    if batch:
+        con.executemany("INSERT INTO words VALUES (?,?,?)", batch)
+    con.executemany(
+        "INSERT INTO grams VALUES (?,?)",
+        ((g, w) for w in vocab for g in fuzzy.trigrams(w)),
     )
 
 
@@ -221,6 +209,7 @@ class Query:
     state: str | None = None
     types: tuple = ()
     limit: int = 25
+    text: str | None = None
 
 
 class Store:
@@ -231,7 +220,8 @@ class Store:
         if not self.path.exists():
             raise StoreError(
                 f"No FFL data at {self.path}. Download the monthly list from the ATF Federal "
-                "Firearms Listings page, then run `ffl-lookup update --ffl-file <file>`."
+                "Firearms Listings page, then run `ffl-lookup import <file>`. "
+                "To try it first with made-up data, run `ffl-lookup demo`."
             )
         self.con = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True)
         self.con.row_factory = sqlite3.Row
@@ -243,7 +233,9 @@ class Store:
         if self.meta.get("schema") != str(SCHEMA_VERSION):
             self.con.close()
             raise StoreError(
-                "The cache was written by a different version. Run `ffl-lookup update`."
+                "The cache was built by a different version of ffl-lookup. Rebuild it from "
+                "the saved list with `ffl-lookup reindex`, or import the list again with "
+                "`ffl-lookup import <file>`."
             )
 
     def close(self) -> None:
@@ -322,24 +314,71 @@ class Store:
             where.append(f"license_type IN ({','.join('?' * len(codes))})")
             args += codes
 
-        if not where:
-            raise ValueError("Give at least one of: ZIP, radius, license number, name, state.")
+        scores = None
+        if q.text is not None:
+            terms, zip_terms = split_text(q.text)
+            if not terms and not zip_terms:
+                raise ValueError(
+                    "Type a name, city or ZIP to search for (words of 2 or more letters)."
+                )
+            for z in zip_terms:
+                if len(z) == 5 and not zip5 and q.radius is None:
+                    where.append("zip = ?")
+                    args.append(z)
+                elif len(z) == 3 and not zip5:
+                    where.append("zip LIKE ?")
+                    args.append(z + "%")
+            if terms:
+                scores = fuzzy.score_dealers(self.con, terms)
+                if not scores:
+                    return [], 0
+            elif not where:
+                raise ValueError("Type a name, city or ZIP to search for.")
+
+        if not where and scores is None:
+            raise ValueError(
+                "Give at least one of: a name or city to search for, ZIP, radius, license "
+                "number, or state."
+            )
 
         # Only fixed clause strings are joined here; every value goes through ``args``.
-        sql = "SELECT * FROM dealers WHERE " + " AND ".join(where)  # noqa: S608
+        base = "SELECT * FROM dealers WHERE " + (" AND ".join(where) or "1")  # noqa: S608
+        if scores is None:
+            batches = [(base, args)]
+        else:
+            ids = list(scores)
+            batches = []
+            for i in range(0, len(ids), 900):
+                chunk = ids[i : i + 900]
+                batches.append((base + f" AND id IN ({','.join('?' * len(chunk))})", args + chunk))
         rows = []
-        for r in self.con.execute(sql, args):
-            item = _row_to_dict(r)
-            if center:
-                if r["lat"] is None:
-                    continue
-                dist = geo.haversine_mi(center[0], center[1], r["lat"], r["lon"])
-                if dist > q.radius:
-                    continue
-                item["distance_mi"] = round(dist, 1)
-            rows.append(item)
+        for sql, sql_args in batches:
+            for r in self.con.execute(sql, sql_args):
+                item = _row_to_dict(r)
+                if center:
+                    if r["lat"] is None:
+                        continue
+                    dist = geo.haversine_mi(center[0], center[1], r["lat"], r["lon"])
+                    if dist > q.radius:
+                        continue
+                    item["distance_mi"] = round(dist, 1)
+                if scores is not None:
+                    matched, total_score = scores[r["id"]]
+                    item["matched_words"] = matched
+                    item["score"] = round(total_score / len(terms), 3)
+                rows.append(item)
 
-        if center:
+        if scores is not None:
+            rows.sort(
+                key=lambda d: (
+                    -d["matched_words"],
+                    -d["score"],
+                    d["distance_mi"] if d["distance_mi"] is not None else 0,
+                    d["business_name"] or d["name"] or "",
+                    d["license"],
+                )
+            )
+        elif center:
             rows.sort(key=lambda d: (d["distance_mi"], d["license"]))
         else:
             rows.sort(
@@ -347,6 +386,23 @@ class Store:
             )
         total = len(rows)
         return rows[: max(1, q.limit)], total
+
+
+def split_text(text: str) -> tuple:
+    """Split a free-text query into fuzzy words and ZIP terms (3 or 5 digits, or ZIP+4)."""
+    terms, zips = [], []
+    pieces = [p for p in re.split(r"[\s,;]+", text or "") if p]
+    for raw in pieces:
+        digits = re.sub(r"\D", "", raw)
+        is_number = digits == re.sub(r"[\s\-]", "", raw)
+        # 5 digits or ZIP+4 is a ZIP. 3 digits is a ZIP area only on its own: inside a
+        # longer query it is more likely part of a name ("Store 123").
+        if is_number and (len(digits) in (5, 9) or (len(digits) == 3 and len(pieces) == 1)):
+            zips.append(digits[:5])
+        else:
+            terms.extend(fuzzy.words(raw))
+    # Keep order, drop repeats.
+    return list(dict.fromkeys(terms)), list(dict.fromkeys(zips))
 
 
 def _row_to_dict(r: sqlite3.Row) -> dict:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the synthetic demo data in examples/demo/.
+"""Generate the synthetic demo data in src/ffl_lookup/demo/ (used by `ffl-lookup demo`).
 
 Everything is made up: fake business names ending in "(DEMO)", ZIP codes in the
 unassigned 001xx range, state codes YY and ZZ, and 555-01xx phone numbers. The
@@ -12,7 +12,7 @@ import csv
 import random
 from pathlib import Path
 
-OUT = Path(__file__).resolve().parent.parent / "examples" / "demo"
+OUT = Path(__file__).resolve().parent.parent / "src" / "ffl_lookup" / "demo"
 ADJ = ["Example", "Sample", "Placeholder", "Testcase", "Mock", "Fictional", "Pretend", "Demo"]
 NOUN = ["Arms", "Outfitters", "Gun Works", "Sporting Goods", "Tactical", "Pawn", "Armory", "Supply"]
 STREETS = ["Sample St", "Fictional Ave", "Mock Rd", "Test Blvd", "Placeholder Ln", "Demo Way"]
@@ -30,7 +30,7 @@ def main() -> None:
         lat = 38.0 + (i // 10) * 0.18
         lon = -101.0 + (i % 10) * 0.22
         zips.append((zip5, lat, lon))
-    with open(OUT / "zcta.txt", "w", newline="") as fh:
+    with open(OUT / "demo-zcta.txt", "w", newline="") as fh:
         fh.write("GEOID\tALAND\tAWATER\tALAND_SQMI\tAWATER_SQMI\tINTPTLAT\tINTPTLONG\n")
         for zip5, lat, lon in zips:
             fh.write(f"{zip5}\t1\t0\t0\t0\t{lat:.6f}\t{lon:.6f}   \n")
@@ -41,7 +41,7 @@ def main() -> None:
         *("PREMISE_ZIP_CODE", "MAIL_STREET", "MAIL_CITY", "MAIL_STATE", "MAIL_ZIP_CODE"),
         "VOICE_PHONE",
     ]
-    with open(OUT / "0000-ffl-list.csv", "w", newline="") as fh:
+    with open(OUT / "demo-ffl-list.csv", "w", newline="") as fh:
         w = csv.writer(fh)
         w.writerow(header)
         for seq in range(1, 141):

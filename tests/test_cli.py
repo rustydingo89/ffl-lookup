@@ -77,7 +77,8 @@ def test_missing_cache_message(tmp_path, capsys):
         ["--data-dir", str(tmp_path / "none"), "search", "--zip", "00101"], out=io.StringIO()
     )
     assert rc == 2
-    assert "ffl-lookup update" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "ffl-lookup import" in err and "ffl-lookup demo" in err
 
 
 def test_status_text_and_json(cache, tmp_path):
@@ -89,7 +90,7 @@ def test_status_text_and_json(cache, tmp_path):
         cli.run(["--data-dir", str(tmp_path / "none"), "status"], out=(o := io.StringIO())),
         o.getvalue(),
     )
-    assert rc == 1 and "No data yet" in text
+    assert rc == 1 and "No FFL data" in text and "ffl-lookup import" in text
 
 
 def test_update_max_age_is_a_noop(cache, fixtures):
@@ -169,3 +170,97 @@ def test_show_addresses_opt_in(cache):
 def test_update_has_no_browser_option():
     with pytest.raises(SystemExit):
         cli.build_parser().parse_args(["update", "--browser", "always"])
+
+
+def test_free_text_search(cache):
+    rc, text = run(cache, "search", "foxtrott", "outfiters")
+    assert rc == 0 and "Foxtrot Fake Outfitters" in text and "typos" in text
+
+
+def test_search_with_nothing_to_search_for(cache, capsys):
+    rc = cli.run(["--data-dir", cache, "search"], out=io.StringIO())
+    assert rc == 2 and "Say what to search for" in capsys.readouterr().err
+
+
+def test_no_match_hint(cache):
+    rc, text = run(cache, "search", "--zip", "00101", "--radius", "1", "--name", "zzz")
+    assert rc == 1 and "bigger --radius" in text
+
+
+def test_import_validate_and_status(tmp_path, fixtures, mini_rows):
+    f = tmp_path / "1226-ffl-list_complete.txt"
+    f.write_text("\n".join("\t".join(r) for r in mini_rows))
+    d = str(tmp_path / "c")
+    rc, text = run(d, "validate", str(f))
+    assert rc == 0 and "looks like the ATF FFL list" in text and "tab" in text
+    assert "1 skipped: a license number part is blank" in text
+    out = io.StringIO()
+    rc = cli.run(
+        ["--data-dir", d, "import", str(f), "--zcta-file", str(fixtures / "mini-zcta.txt")],
+        out=out,
+    )
+    assert rc == 0 and "Loaded 8 dealers" in out.getvalue() and "list 2026-12" in out.getvalue()
+    assert "1 dealer without a ZIP centroid" in out.getvalue()
+    rc, text = run(d, "import", str(f), "--zcta-file", str(fixtures / "mini-zcta.txt"))
+    assert rc == 0 and "already loaded" in text
+    rc, text = run(d, "status")
+    assert "2026-12" in text and "No ZIP centroid: 1" in text
+
+
+def test_import_json(tmp_path, fixtures):
+    rc, text = run(
+        str(tmp_path / "c"),
+        "import",
+        str(fixtures / "mini-ffl-list.csv"),
+        "--zcta-file",
+        str(fixtures / "mini-zcta.txt"),
+        "--json",
+    )
+    data = json.loads(text)
+    assert rc == 0 and data["updated"] is True and data["import_report"]["rows_loaded"] == 8
+
+
+def test_validate_bad_file(tmp_path, capsys):
+    f = tmp_path / "x.pdf"
+    f.write_bytes(b"%PDF-1.4")
+    rc = cli.run(["--data-dir", str(tmp_path), "validate", str(f)], out=io.StringIO())
+    assert rc == 2 and "is a PDF" in capsys.readouterr().err
+
+
+def test_license_command(cache):
+    rc, text = run(cache, "license", "FFL#", "9-01-001-01-1A-00001")
+    assert rc == 0 and "well formed" in text and "Listed: Alpha Fake Arms (DEMO)" in text
+    rc, text = run(cache, "license", "9-01-001-01-9Z-00001")
+    assert rc == 1 and "may have renewed" in text and "9-01-001-01-1A-00001" in text
+    rc, text = run(cache, "license", "9-01-001-01-1A-00099")
+    assert rc == 1 and "Not in the loaded list" in text
+    rc, text = run(cache, "license", "9-01")
+    assert rc == 2 and "partial number" in text
+    rc, text = run(cache, "license", "9-02-011-03-4E-00005", "--json")
+    data = json.loads(text)
+    assert data["found"] is True and data["check"]["transfer_capable"] is False
+    assert "street" not in data["listing"]
+
+
+def test_license_without_a_list_checks_format_only(tmp_path):
+    rc, text = run(str(tmp_path / "none"), "license", "9-01-001-01-1A-00001")
+    assert rc == 0 and "format only" in text
+
+
+def test_demo_uses_its_own_folder(tmp_path):
+    d = tmp_path / "home"
+    rc, text = run(str(d), "demo")
+    assert rc == 0 and "140 made-up dealers" in text
+    assert not (d / "ffl.sqlite").exists() and (d / "demo" / "ffl.sqlite").exists()
+    rc, text = run(str(d / "demo"), "search", "pretend", "armry")
+    assert rc == 0 and "(DEMO)" in text
+
+
+def test_reindex_command(tmp_path, fixtures):
+    d = str(tmp_path / "c")
+    zcta = str(fixtures / "mini-zcta.txt")
+    run(d, "import", str(fixtures / "mini-ffl-list.csv"), "--zcta-file", zcta)
+    rc, text = run(d, "reindex", "--zcta-file", zcta)
+    assert rc == 0 and "Loaded 8 dealers" in text
+    rc, text = run(str(tmp_path / "empty"), "reindex")
+    assert rc == 2

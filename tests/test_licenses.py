@@ -99,3 +99,60 @@ def test_like_metacharacters_are_escaped():
 def test_license_types_cover_transfer_types():
     assert set(licenses.TRANSFER_TYPES) <= set(licenses.LICENSE_TYPES)
     assert "03" not in licenses.TRANSFER_TYPES
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "9\u201301\u2013001\u201301\u20131A\u201300001",  # en dashes from a document
+        "9\u201401\u2014001\u201401\u20141A\u201400001",  # em dashes
+        "FFL# 9-01-001-01-1A-00001",
+        "FFL No. 9-01-001-01-1A-00001",
+        "License: 9-01-001-01-1A-00001",
+        "lic #901001011a00001",
+        "\uff19-01-001-01-1A-00001",  # full-width digit
+        "9-01-001-01-1A-00001.",
+    ],
+)
+def test_pasted_forms_are_normalized(text):
+    assert licenses.parse_query(text).exact
+    assert licenses.validate(text).normalized == "9-01-001-01-1A-00001"
+
+
+def test_letter_o_hint():
+    with pytest.raises(licenses.LicenseError, match="letter O"):
+        licenses.parse_query("9-O1-001")
+
+
+def test_words_are_not_license_numbers():
+    with pytest.raises(licenses.LicenseError, match="name search"):
+        licenses.parse_query("acme")
+
+
+def test_validate_full_number():
+    v = licenses.validate("1-57-017-01-7M-12345")
+    assert v.valid and v.transfer_capable and v.parts["district"] == "57"
+    assert v.license_type_name.startswith("Dealer")
+    assert v.to_dict()["problems"] == []
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [
+        ("", "Enter a license number"),
+        ("12345", "only the 5-digit sequence"),
+        ("1-57", "partial number (4 parts"),
+        ("1-57-XXX-01-7M-12345", "partial number (1 part missing"),
+        ("1-57-017-04-7M-12345", "License type 04"),
+        ("0-57-017-01-7M-12345", "Region 0"),
+        ("1-57-017-01-7M-123456", "Part 6"),
+    ],
+)
+def test_validate_problems(text, problem):
+    v = licenses.validate(text)
+    assert not v.valid and problem in " ".join(v.problems)
+
+
+def test_collector_is_valid_but_not_transfer_capable():
+    v = licenses.validate("9-02-011-03-4E-00005")
+    assert v.valid and not v.transfer_capable
