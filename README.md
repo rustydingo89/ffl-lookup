@@ -1,5 +1,7 @@
 # ffl-lookup
 
+[![CI](https://github.com/rustydingo89/ffl-lookup/actions/workflows/ci.yml/badge.svg)](https://github.com/rustydingo89/ffl-lookup/actions/workflows/ci.yml)
+
 Search the public **ATF FFL list** by ZIP, by radius from a ZIP, or by license number. One small
 Python package, no runtime dependencies, with a command-line tool, a self-hostable web page and a
 clean JSON API.
