@@ -6,16 +6,22 @@
 <title>FFL lookup</title>
 <style>
   :root { --bg:#f6f4ef; --card:#fff; --ink:#1d2321; --mute:#667069; --line:#dcd8cd;
-          --accent:#2f5d3a; --accent-ink:#fff; --warn:#8a5a00; --err:#a1261b; }
+          --accent:#2f5d3a; --accent-ink:#fff; --soft:#e7efe8; --warn:#8a5a00; --err:#a1261b;
+          --ok:#2f5d3a; }
   @media (prefers-color-scheme: dark) {
     :root { --bg:#161a18; --card:#1f2522; --ink:#e8ece9; --mute:#9aa59e; --line:#323a36;
-            --accent:#6fb383; --accent-ink:#102016; --warn:#e0b45a; --err:#ff8a7d; } }
+            --accent:#6fb383; --accent-ink:#102016; --soft:#26332b; --warn:#e0b45a;
+            --err:#ff8a7d; --ok:#6fb383; } }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--ink);
          font:16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  main { max-width: 880px; margin: 0 auto; padding: 28px 18px 60px; }
-  h1 { font-size: 1.5rem; margin: 0 0 4px; }
-  .sub { color: var(--mute); margin: 0 0 20px; }
+  main { max-width: 900px; margin: 0 auto; padding: 24px 16px 60px; }
+  header { display:flex; justify-content:space-between; align-items:baseline; gap:12px;
+           flex-wrap:wrap; margin-bottom:14px; }
+  h1 { font-size: 1.5rem; margin: 0; }
+  .pill { font-size:.8rem; color:var(--mute); border:1px solid var(--line); border-radius:999px;
+          padding:3px 10px; }
+  .pill.stale { color:var(--warn); border-color:var(--warn); }
   form { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
   .tabs { display:flex; gap:6px; margin-bottom:14px; flex-wrap:wrap; }
   .tabs button { border:1px solid var(--line); background:transparent; color:var(--ink);
@@ -23,165 +29,339 @@
   .tabs button[aria-selected="true"] { background:var(--accent); color:var(--accent-ink);
                  border-color:var(--accent); }
   .row { display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end; }
+  .row + .row { margin-top:12px; }
   label { display:flex; flex-direction:column; gap:4px; font-size:.85rem; color:var(--mute); }
+  label.grow { flex:1 1 280px; }
   input, select { font:inherit; padding:9px 10px; border:1px solid var(--line); border-radius:8px;
-                  background:var(--bg); color:var(--ink); min-width:0; }
-  input.wide { width: 320px; max-width:100%; }
-  .check { flex-direction:row; align-items:center; gap:6px; color:var(--ink); font-size:.9rem; }
-  .go { background:var(--accent); color:var(--accent-ink); border:0; padding:10px 20px;
+                  background:var(--bg); color:var(--ink); min-width:0; width:100%; }
+  input:focus, select:focus, button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  .narrow input, .narrow select { width:auto; }
+  .check { flex-direction:row; align-items:center; gap:6px; color:var(--ink); font-size:.9rem;
+           padding-bottom:9px; }
+  .check input { width:auto; }
+  .go { background:var(--accent); color:var(--accent-ink); border:0; padding:10px 22px;
         border-radius:8px; font:inherit; font-weight:600; cursor:pointer; }
+  .hint { color:var(--mute); font-size:.82rem; margin:8px 2px 0; }
   [hidden] { display:none !important; }
   #msg { margin:16px 2px 6px; color:var(--mute); }
   #msg.err { color:var(--err); }
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px;
-          padding:12px 16px; margin:10px 0; display:grid; grid-template-columns:1fr auto; gap:2px 16px; }
-  .card .biz { font-weight:650; }
+          padding:12px 16px; margin:10px 0; display:grid; grid-template-columns:1fr auto;
+          gap:2px 16px; }
+  .card .biz { font-weight:650; overflow-wrap:anywhere; }
   .card .lic { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size:.9rem;
-               color:var(--accent); }
+               color:var(--accent); display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .copy { font:inherit; font-size:.75rem; border:1px solid var(--line); background:transparent;
+          color:var(--mute); border-radius:6px; padding:1px 7px; cursor:pointer; }
   .card .meta { color:var(--mute); font-size:.9rem; }
   .card .dist { text-align:right; font-weight:650; white-space:nowrap; }
-  .card .type { text-align:right; color:var(--mute); font-size:.8rem; }
-  .tools { display:flex; gap:14px; margin:8px 2px; font-size:.9rem; }
-  .tools a { color:var(--accent); cursor:pointer; text-decoration:underline; }
+  .card .type { text-align:right; color:var(--mute); font-size:.8rem; white-space:nowrap; }
+  .tools { display:flex; gap:14px; margin:8px 2px; font-size:.9rem; flex-wrap:wrap; }
+  .tools button { font:inherit; color:var(--accent); background:none; border:0; padding:0;
+                  cursor:pointer; text-decoration:underline; }
+  .more { display:block; margin:14px auto; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:12px;
+           padding:14px 16px; margin:14px 0; }
+  .panel h2 { font-size:1.05rem; margin:0 0 6px; }
+  .panel.ok h2 { color:var(--ok); }
+  .panel.bad h2 { color:var(--err); }
+  .panel dl { display:grid; grid-template-columns:max-content 1fr; gap:3px 14px; margin:8px 0 0; }
+  .panel dt { color:var(--mute); }
+  .panel dd { margin:0; }
+  .empty { text-align:center; color:var(--mute); padding:26px 12px; }
+  .empty code, footer code, .panel code { background:var(--soft); padding:1px 5px; border-radius:4px;
+           color:var(--ink); }
   footer { margin-top:28px; color:var(--mute); font-size:.82rem; }
-  .stale { color:var(--warn); }
+  @media (max-width: 560px) {
+    main { padding:16px 10px 40px; }
+    .card { grid-template-columns:1fr; }
+    .card .dist, .card .type { text-align:left; }
+    .go { width:100%; }
+  }
 </style>
 </head>
 <body>
 <main>
-  <h1>FFL lookup</h1>
-  <p class="sub">Search the public ATF FFL list by ZIP, radius or license number.</p>
+  <header>
+    <h1>FFL lookup</h1>
+    <span class="pill" id="pill">Loading&hellip;</span>
+  </header>
 
-  <form id="f" autocomplete="off">
-    <div class="tabs" role="tablist">
-      <button type="button" role="tab" data-mode="radius" aria-selected="true">Near a ZIP</button>
-      <button type="button" role="tab" data-mode="zip" aria-selected="false">Exact ZIP</button>
-      <button type="button" role="tab" data-mode="license" aria-selected="false">License number</button>
+  <form id="f" autocomplete="off" novalidate>
+    <div class="tabs" role="tablist" aria-label="Search type">
+      <button type="button" role="tab" data-mode="search" aria-selected="true">Search</button>
+      <button type="button" role="tab" data-mode="radius" aria-selected="false">Near a ZIP</button>
+      <button type="button" role="tab" data-mode="license" aria-selected="false">Check a license</button>
     </div>
     <div class="row">
-      <label data-for="radius zip">ZIP code
-        <input id="zip" name="zip" inputmode="numeric" maxlength="10" size="8" placeholder="00101">
+      <label class="grow" data-for="search">Name, city, ZIP or license number
+        <input id="q" name="q" maxlength="200" placeholder="pretend armory mockford" autofocus>
       </label>
-      <label data-for="radius">Within
+      <label data-for="radius" class="narrow">ZIP code
+        <input id="zip" name="zip" inputmode="numeric" maxlength="10" size="7" placeholder="00144">
+      </label>
+      <label data-for="radius" class="narrow">Within
         <select id="radius" name="radius">
-          <option>10</option><option selected>25</option><option>50</option>
-          <option>100</option><option>150</option>
+          <option value="10">10 mi</option><option value="25" selected>25 mi</option>
+          <option value="50">50 mi</option><option value="100">100 mi</option>
+          <option value="150">150 mi</option><option value="250">250 mi</option>
         </select>
       </label>
-      <label data-for="license" hidden>License number
-        <input id="license" name="license" class="wide" maxlength="40"
-               placeholder="9-00-001-01-6A-00001, 9-00, or 00001">
+      <label class="grow" data-for="radius">Name (optional, typos OK)
+        <input id="rq" name="rq" maxlength="100" placeholder="arms">
       </label>
-      <label>Name contains
-        <input id="name" name="name" maxlength="60" size="14">
+      <label class="grow" data-for="license">FFL number
+        <input id="license" name="license" maxlength="60" placeholder="9-04-052-01-3C-00001">
       </label>
-      <label>State
-        <input id="state" name="state" maxlength="2" size="3">
+    </div>
+    <div class="row" data-for="search radius">
+      <label class="narrow">State
+        <input id="state" name="state" maxlength="2" size="3" placeholder="any">
+      </label>
+      <label class="narrow">License type
+        <select id="type" name="type">
+          <option value="">Any type</option>
+          <option value="01">01 Dealer</option><option value="02">02 Pawnbroker</option>
+          <option value="03">03 Collector (C&amp;R)</option><option value="06">06 Ammo maker</option>
+          <option value="07">07 Manufacturer</option><option value="08">08 Importer</option>
+          <option value="09">09 DD dealer</option><option value="10">10 DD maker</option>
+          <option value="11">11 DD importer</option>
+        </select>
       </label>
       <label class="check"><input type="checkbox" id="transfer"> Can receive transfers</label>
       <button class="go" type="submit">Search</button>
     </div>
+    <div class="row" data-for="license" hidden>
+      <button class="go" type="submit">Check</button>
+    </div>
+    <p class="hint" id="hint"></p>
   </form>
 
-  <div id="msg" role="status"></div>
+  <div id="nodata"></div>
+  <div id="msg" role="status" aria-live="polite"></div>
   <div class="tools" id="tools" hidden>
-    <a id="dl-json">Download JSON</a><a id="dl-csv">Download CSV</a>
+    <button type="button" id="dl-json">Download JSON</button>
+    <button type="button" id="dl-csv">Download CSV</button>
   </div>
   <div id="results"></div>
+  <button type="button" class="go more" id="more" hidden>Show more</button>
   <footer id="foot"></footer>
 </main>
 <script>
 (function () {
-  var mode = "radius", last = null;
+  "use strict";
+  var mode = "search", last = null, limit = 50, ready = true;
   var $ = function (id) { return document.getElementById(id); };
+  var HINTS = {
+    search: "Typos are fine. A ZIP shows dealers in that ZIP; a license number looks it up.",
+    radius: "Nearest first. Distances are ZIP-centroid estimates, not driving distance.",
+    license: "Checks the format, then looks the number up in the loaded list."
+  };
 
-  function setMode(m) {
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = text;
+    return e;
+  }
+
+  function setMode(m, keep) {
     mode = m;
     document.querySelectorAll(".tabs button").forEach(function (b) {
       b.setAttribute("aria-selected", String(b.dataset.mode === m));
     });
-    document.querySelectorAll("label[data-for]").forEach(function (l) {
+    document.querySelectorAll("[data-for]").forEach(function (l) {
       l.hidden = l.dataset["for"].split(" ").indexOf(m) === -1;
     });
+    $("hint").textContent = HINTS[m];
+    if (!keep) clearResults("");
+    var first = { search: "q", radius: "zip", license: "license" }[m];
+    if (!keep) $(first).focus();
   }
   document.querySelectorAll(".tabs button").forEach(function (b) {
     b.addEventListener("click", function () { setMode(b.dataset.mode); });
   });
 
-  function el(tag, cls, text) {
-    var e = document.createElement(tag);
-    if (cls) e.className = cls;
-    if (text !== undefined) e.textContent = text;
-    return e;
+  function clearResults(text, isErr) {
+    $("results").textContent = ""; $("tools").hidden = true; $("more").hidden = true;
+    $("msg").className = isErr ? "err" : ""; $("msg").textContent = text || "";
   }
 
-  function params() {
+  function searchParams() {
     var p = new URLSearchParams();
-    if (mode === "license") p.set("license", $("license").value);
-    else p.set("zip", $("zip").value);
-    if (mode === "radius") p.set("radius", $("radius").value);
-    if ($("name").value) p.set("name", $("name").value);
-    if ($("state").value) p.set("state", $("state").value);
+    if (mode === "search") p.set("q", $("q").value.trim());
+    else { p.set("zip", $("zip").value.trim()); p.set("radius", $("radius").value);
+           if ($("rq").value.trim()) p.set("q", $("rq").value.trim()); }
+    if ($("state").value.trim()) p.set("state", $("state").value.trim());
+    if ($("type").value) p.set("type", $("type").value);
     if ($("transfer").checked) p.set("transfer", "1");
-    p.set("limit", "100");
+    p.set("limit", String(limit));
     return p;
   }
 
-  function csvEscape(v) {
-    v = v === null || v === undefined ? "" : String(v);
-    return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+  function validate() {
+    if (mode === "search" && !$("q").value.trim()) return "Type a name, city, ZIP or license number.";
+    if (mode === "radius" && !/^\d{5}(-?\d{4})?$/.test($("zip").value.trim())) return "Enter a 5-digit ZIP code.";
+    if (mode === "license" && !$("license").value.trim()) return "Enter an FFL number.";
+    if ($("state").value.trim() && !/^[A-Za-z]{2}$/.test($("state").value.trim())) return "State is a 2-letter code, like TX.";
+    return "";
+  }
+
+  function copyButton(text) {
+    var b = el("button", "copy", "Copy");
+    b.type = "button"; b.setAttribute("aria-label", "Copy license number " + text);
+    b.addEventListener("click", function () {
+      var done = function () { b.textContent = "Copied"; setTimeout(function () { b.textContent = "Copy"; }, 1200); };
+      if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, function () {});
+    });
+    return b;
+  }
+
+  function card(d) {
+    var c = el("div", "card");
+    var left = el("div");
+    left.appendChild(el("div", "biz", d.business_name || "(no name listed)"));
+    left.appendChild(el("div", "meta", [d.city, d.state].filter(Boolean).join(", ") + "  \u00b7  " + d.license_type_name));
+    var lic = el("div", "lic"); lic.appendChild(el("span", "", d.license)); lic.appendChild(copyButton(d.license));
+    left.appendChild(lic);
+    var right = el("div");
+    right.appendChild(el("div", "dist", d.distance_mi === null || d.distance_mi === undefined ? "" : d.distance_mi.toFixed(1) + " mi"));
+    right.appendChild(el("div", "type", "Type " + d.license_type));
+    right.title = d.license_type_name;
+    c.appendChild(left); c.appendChild(right);
+    return c;
+  }
+
+  function emptyState(lines) {
+    var box = el("div", "panel empty");
+    lines.forEach(function (l) { box.appendChild(el("p", "", l)); });
+    return box;
   }
 
   function render(data) {
     var box = $("results"); box.textContent = "";
-    var msg = $("msg"); msg.className = "";
-    if (!data.results.length) { msg.textContent = "No matches."; $("tools").hidden = true; return; }
-    msg.textContent = data.count + " shown" + (data.truncated ? " of " + data.total : "") +
-      (data.query.radius_mi ? ". Distances are ZIP-centroid estimates." : ".");
-    data.results.forEach(function (d) {
-      var c = el("div", "card");
-      var left = el("div");
-      left.appendChild(el("div", "biz", d.business_name));
-      left.appendChild(el("div", "meta", d.city + ", " + d.state + "  \u00b7  " + d.license_type_name));
-      left.appendChild(el("div", "lic", d.license));
-      var right = el("div");
-      right.appendChild(el("div", "dist", d.distance_mi === null ? "" : d.distance_mi.toFixed(1) + " mi"));
-      right.appendChild(el("div", "type", "Type " + d.license_type));
-      right.title = d.license_type_name;
-      c.appendChild(left); c.appendChild(right); box.appendChild(c);
-    });
+    $("msg").className = "";
+    if (!data.results.length) {
+      $("msg").textContent = ""; $("tools").hidden = true; $("more").hidden = true;
+      var tips = ["No matches."];
+      if (data.query.radius_mi) tips.push("Try a bigger distance, or clear the name, state and type filters.");
+      else if (data.query.query) tips.push("Try fewer words, or just the city or ZIP.");
+      else if (data.query.license) tips.push("Try fewer parts of the number, or just its last 5 digits.");
+      box.appendChild(emptyState(tips));
+      return;
+    }
+    $("msg").textContent = (data.truncated ? data.count + " of " + data.total.toLocaleString() : data.count) +
+      (data.count === 1 && !data.truncated ? " match" : " matches") +
+      (data.query.radius_mi ? ", nearest first. Distances are ZIP-centroid estimates." :
+       data.query.query ? ", best first." : ".");
+    data.results.forEach(function (d) { box.appendChild(card(d)); });
     $("tools").hidden = false;
+    $("more").hidden = !(data.truncated && limit < 500);
   }
+
+  function renderLicense(r) {
+    var box = $("results"); box.textContent = ""; $("tools").hidden = true; $("more").hidden = true;
+    var c = r.check, p = el("div", "panel " + (c.valid ? "ok" : "bad"));
+    $("msg").className = ""; $("msg").textContent = "";
+    if (!c.valid) {
+      p.appendChild(el("h2", "", "Not a valid FFL number"));
+      c.problems.forEach(function (t) { p.appendChild(el("p", "", t)); });
+      box.appendChild(p); return;
+    }
+    p.appendChild(el("h2", "", c.normalized + " is well formed"));
+    var dl = el("dl");
+    [["Region", c.parts.region], ["District", c.parts.district], ["County", c.parts.county],
+     ["Type", c.parts.license_type + " \u00b7 " + c.license_type_name],
+     ["Expiration code", c.parts.expiration_code], ["Sequence", c.parts.sequence]].forEach(function (kv) {
+      dl.appendChild(el("dt", "", kv[0])); dl.appendChild(el("dd", "", kv[1]));
+    });
+    p.appendChild(dl);
+    if (!c.transfer_capable) p.appendChild(el("p", "", "This license type does not normally receive shipped transfers."));
+    box.appendChild(p);
+    if (r.found === true) { box.appendChild(el("p", "", "Listed in the loaded ATF list:")); box.appendChild(card(r.listing)); }
+    else if (r.found === false) {
+      box.appendChild(el("p", "", r.note));
+      (r.matches || []).forEach(function (d) { box.appendChild(card(d)); });
+    } else if (r.note) box.appendChild(el("p", "", r.note));
+  }
+
+  function syncUrl() {
+    var p = new URLSearchParams(); p.set("mode", mode);
+    if (mode === "search") p.set("q", $("q").value.trim());
+    if (mode === "radius") { p.set("zip", $("zip").value.trim()); p.set("radius", $("radius").value);
+                             if ($("rq").value.trim()) p.set("rq", $("rq").value.trim()); }
+    if (mode === "license") p.set("license", $("license").value.trim());
+    ["state", "type"].forEach(function (k) { if ($(k).value.trim()) p.set(k, $(k).value.trim()); });
+    if ($("transfer").checked) p.set("transfer", "1");
+    history.replaceState(null, "", "?" + p.toString());
+  }
+
+  function getJSON(url) {
+    return fetch(url).then(function (r) {
+      return r.json().then(function (j) { return { ok: r.ok, j: j }; });
+    });
+  }
+
+  function run(resetLimit) {
+    if (resetLimit) limit = 50;
+    var problem = validate();
+    if (problem) { clearResults(problem, true); return; }
+    syncUrl();
+    $("msg").className = ""; $("msg").textContent = "Searching\u2026";
+    var url = mode === "license" ? "/api/license?number=" + encodeURIComponent($("license").value.trim())
+                                 : "/api/search?" + searchParams().toString();
+    getJSON(url).then(function (x) {
+      if (!x.ok) { clearResults(x.j.error || "Something went wrong.", true); return; }
+      if (mode === "license") renderLicense(x.j); else { last = x.j; render(x.j); }
+    }).catch(function () { clearResults("Could not reach the server. Is `ffl-lookup serve` still running?", true); });
+  }
+
+  $("f").addEventListener("submit", function (ev) { ev.preventDefault(); run(true); });
+  $("more").addEventListener("click", function () { limit = Math.min(500, limit * 4); run(false); });
 
   function status() {
-    fetch("/api/status").then(function (r) { return r.json(); }).then(function (s) {
-      var f = $("foot"); f.textContent = "";
-      if (!s.ready) { f.appendChild(el("div", "stale", "No FFL data loaded yet. Download the monthly list from atf.gov and run `ffl-lookup update --ffl-file <file>`.")); return; }
-      f.appendChild(el("div", s.stale ? "stale" : "", "List " + (s.list_code || s.source) + " \u00b7 " +
-        s.dealer_count.toLocaleString() + " dealers \u00b7 updated " + s.built_at.slice(0, 10) +
-        (s.stale ? " (stale)" : "")));
-      f.appendChild(el("div", "", "Source: ATF Federal Firearms Listings. The list does not show SOT/NFA " +
+    getJSON("/api/status").then(function (x) {
+      var s = x.j, f = $("foot"), pill = $("pill"); f.textContent = "";
+      if (!s.ready) {
+        ready = false; pill.textContent = "No data loaded"; pill.className = "pill stale";
+        var box = emptyState([]);
+        box.appendChild(el("p", "", s.message || "No FFL data loaded yet."));
+        box.appendChild(el("p", "", "Download the monthly list from the ATF Federal Firearms Listings page, then run ffl-lookup import <file> on this machine and reload."));
+        $("nodata").appendChild(box);
+        return;
+      }
+      pill.textContent = (s.list_month ? "List " + s.list_month : (s.source || "List")) + " \u00b7 " +
+        s.dealer_count.toLocaleString() + " licensees" + (s.stale ? " \u00b7 stale" : "");
+      pill.className = "pill" + (s.stale ? " stale" : "");
+      pill.title = "Built " + s.built_at;
+      f.appendChild(el("p", "", "Source: ATF Federal Firearms Listings (public). The list does not show SOT/NFA " +
         "status, and distances are ZIP-centroid estimates. Addresses and phone numbers are not shown: many licensees " +
         "are home-based. Confirm a license with the dealer before shipping."));
-    });
+      if (s.stale) f.appendChild(el("p", "", "This list is more than 45 days old. Download the newest one from atf.gov and import it."));
+    }).catch(function () { $("pill").textContent = "Server not reachable"; });
   }
 
-  $("f").addEventListener("submit", function (ev) {
-    ev.preventDefault();
-    $("msg").className = ""; $("msg").textContent = "Searching\u2026";
-    fetch("/api/search?" + params().toString()).then(function (r) {
-      return r.json().then(function (j) { return { ok: r.ok, j: j }; });
-    }).then(function (x) {
-      if (!x.ok) { $("results").textContent = ""; $("tools").hidden = true;
-        $("msg").className = "err"; $("msg").textContent = x.j.error || "Something went wrong."; return; }
-      last = x.j; render(x.j);
-    }).catch(function () { $("msg").className = "err"; $("msg").textContent = "Could not reach the server."; });
-  });
+  function restore() {
+    var p = new URLSearchParams(location.search), m = p.get("mode");
+    if (["search", "radius", "license"].indexOf(m) === -1) { setMode("search", true); return false; }
+    setMode(m, true);
+    $("q").value = p.get("q") || ""; $("zip").value = p.get("zip") || ""; $("rq").value = p.get("rq") || "";
+    $("license").value = p.get("license") || ""; $("state").value = p.get("state") || "";
+    if (p.get("radius")) $("radius").value = p.get("radius");
+    if (p.get("type")) $("type").value = p.get("type");
+    $("transfer").checked = p.get("transfer") === "1";
+    return !validate();
+  }
 
   function download(name, type, text) {
     var a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([text], { type: type })); a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
+  }
+  function csvEscape(v) {
+    v = v === null || v === undefined ? "" : String(v);
+    if (/^[=+\-@\t\r]/.test(v)) v = "'" + v;
+    return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
   }
   $("dl-json").addEventListener("click", function () {
     if (last) download("ffl-results.json", "application/json", JSON.stringify(last, null, 2));
@@ -195,7 +375,8 @@
     download("ffl-results.csv", "text/csv", lines.join("\n") + "\n");
   });
 
-  setMode("radius"); status();
+  var autorun = restore(); status();
+  if (autorun) run(true);
 })();
 </script>
 </body>
