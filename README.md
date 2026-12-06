@@ -327,6 +327,10 @@ local HTTP server, so they never touch atf.gov. `tools/make_demo_data.py` regene
 data, and `tools/make_screenshots.py` captures the screenshots. CI runs ruff and pytest on
 Python 3.9 to 3.13 ([`.github/workflows/ci.yml`](https://github.com/rustydingo89/ffl-lookup/blob/main/.github/workflows/ci.yml)).
 
+## Roadmap
+
+What's next, and what shipped each week: [ROADMAP.md](https://github.com/rustydingo89/ffl-lookup/blob/main/ROADMAP.md). Fixes and features land weekly with tests.
+
 ## Credits
 
 Built with Grok: see [BUILT-WITH-GROK.md](https://github.com/rustydingo89/ffl-lookup/blob/main/BUILT-WITH-GROK.md).
