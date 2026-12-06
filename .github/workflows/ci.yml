@@ -27,3 +27,10 @@ jobs:
         run: ruff check . && ruff format --check .
       - name: Tests
         run: pytest --cov=ffl_lookup
+      - name: Smoke test the CLI on the bundled demo data
+        run: |
+          export FFL_LOOKUP_HOME="$RUNNER_TEMP/ffl"
+          ffl-lookup demo
+          ffl-lookup --data-dir "$FFL_LOOKUP_HOME/demo" search "pretend armry" --limit 3
+          ffl-lookup --data-dir "$FFL_LOOKUP_HOME/demo" license 9-04-052-01-3C-00001
+          ffl-lookup validate tests/fixtures/mini-ffl-list.csv

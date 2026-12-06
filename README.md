@@ -2,96 +2,177 @@
 
 [![CI](https://github.com/rustydingo89/ffl-lookup/actions/workflows/ci.yml/badge.svg)](https://github.com/rustydingo89/ffl-lookup/actions/workflows/ci.yml)
 
-Search the public **ATF FFL list** by ZIP, by radius from a ZIP, or by license number. One small
-Python package, no runtime dependencies, with a command-line tool, a self-hostable web page and a
-clean JSON API.
+Look up Federal Firearms Licensees in the public **ATF FFL list**: by name or city (typos are
+fine), by ZIP, by radius from a ZIP, or by license number. It also checks whether an FFL number
+someone sent you is well formed and listed. It's one small Python package with no runtime
+dependencies, and it comes with a command-line tool, a local web page and a JSON API.
 
-![Searching for dealers within 25 miles of a ZIP](.github/screenshots/web-radius.png)
+![Searching by name with typos in the local web tool](.github/screenshots/web-search.png)
 
-<p align="center"><img src=".github/screenshots/demo-web.gif" alt="Demo of the web tool" width="520"></p>
-
-> The screenshots use synthetic demo data (fake dealers marked "(DEMO)", fake ZIPs, fake states).
-> You load the real ATF list on your own machine. No list data is ever in this repo.
+> Every screenshot uses synthetic demo data: fake dealers marked "(DEMO)", fake ZIPs, and fake
+> states `YY` and `ZZ`. You load the real ATF list on your own machine. No list data is in this
+> repo.
 
 ## Why
 
-Shipping a firearm to a dealer means finding a licensed FFL near the buyer, checking a license
-number somebody typed into an email, or confirming that a dealer's address matches what is on the
-ATF list. ATF publishes the list as a big monthly CSV with no search. This tool turns that file into
-something you can query in a few milliseconds, on your own machine.
+When you ship a firearm, you have to find a licensed dealer near the buyer and check the FFL
+number someone typed into an email. You also want to confirm that the dealer is actually on the
+ATF list. ATF publishes that list once a month as a large file with no search. This tool turns
+the file into a local index that answers in milliseconds.
 
-- **By ZIP:** exact 5-digit, or the first 3 digits for an area.
+- **Free-text search:** `"pretend armry mockford"` finds Pretend Armory in Mockford. It matches
+  business name, licensee name and city words, and allows one or two typos per word. A ZIP or a
+  license number in the same box works too.
+- **By ZIP:** an exact 5-digit ZIP, or the first 3 digits for an area.
 - **By radius:** everyone within N miles of a ZIP, nearest first.
-- **By license number:** the full `R-DD-CCC-TT-EE-SSSSS` format, or any partial form.
-- **Plus** name, state and license type filters, and a "can receive transfers" switch.
-- **Output:** a readable table, `--json`, or `--csv`.
+- **By license number:** the full `R-DD-CCC-TT-EE-SSSSS` number, any partial form, or the
+  number as people paste it (`FFL# 1–57–017–01–7M–12345` with en dashes, spaces or no
+  separators).
+- **License check:** says whether the number is well formed, what each part means, and whether
+  it's listed. When the expiration code is different, it shows the renewed number.
+- **Filters:** state, license type, and "can receive transfers".
+- **Output:** a readable table, `--json` or `--csv`.
 - **Private by default:** results show business name, city, state, license type and number.
-  Street addresses and phone numbers stay hidden unless you ask for them locally (see
+  Street addresses and phones stay hidden unless you ask for them locally (see
   [Addresses](#addresses)).
-- **Cache:** one SQLite file. Updates are atomic, so a bad download never replaces a good cache.
-- **Library:** the search core is importable, with the CLI and web page as thin wrappers.
-  See [docs/LIBRARY.md](docs/LIBRARY.md).
+- **Library:** the CLI and the web page are thin wrappers around `FFLLookup`. See
+  [docs/LIBRARY.md](docs/LIBRARY.md).
 
 ## Install
 
 ```bash
-pip install git+https://github.com/rustydingo89/ffl-lookup   # or: pip install -e . from a clone
+pip install git+https://github.com/rustydingo89/ffl-lookup
 ```
 
-Python 3.9 or newer. There are no runtime dependencies.
+You can also clone the repo and run `pip install .` from it. It needs Python 3.9 or newer and
+has no runtime dependencies. If your shell can't find `ffl-lookup` after installing, use
+`python -m ffl_lookup` instead. It takes the same arguments.
 
-## Load the ATF list
-
-1. Open ATF's [Federal Firearms Listings](https://www.atf.gov/firearms/tools-and-services-firearms-industry/federal-firearms-listings)
-   page in your browser and download the newest complete list, a file named like
-   `1126-ffl-list.csv` (month and year).
-2. Build the cache from it:
+## Try it first with made-up data
 
 ```bash
-ffl-lookup update --ffl-file ~/Downloads/1126-ffl-list.csv
+ffl-lookup demo --serve          # builds a demo cache, then serves http://127.0.0.1:8787
 ```
 
-The first run also downloads the ZIP-centroid file from the U.S. Census Bureau (about 1 MB),
-which is reused for a year. Repeat step 1 and 2 when ATF posts a new month. See
-[Updating](#updating) for the details.
+`demo` loads 140 fake dealers that ship with the package. They go into their own folder
+(`<cache>/demo`), so your real cache is never touched. The command prints example searches you
+can paste.
+
+## Load the real ATF list
+
+ATF blocks scripted downloads, so you download the file yourself. It takes one minute a month.
+
+1. In your browser, open ATF's
+   [Complete Federal Firearms Listings](https://www.atf.gov/firearms/listing-federal-firearms-licensees/complete)
+   page. It's linked from the
+   [Federal Firearms Listings](https://www.atf.gov/firearms/tools-and-services-firearms-industry/federal-firearms-listings)
+   page. Download the newest **Complete Listing (.txt)**, a file named like
+   `1226-ffl-list_complete.txt`. The `.xlsx` version works too.
+2. Check it (optional) and import it:
+
+```bash
+ffl-lookup validate ~/Downloads/1226-ffl-list_complete.txt    # optional; changes nothing
+ffl-lookup import ~/Downloads/1226-ffl-list_complete.txt
+```
+
+Here is the same import run on the demo list saved as a tab-separated `.txt`:
+
+```console
+$ ffl-lookup import 1226-ffl-list_complete.txt
+Building the cache...
+Loaded 140 dealers from 1226-ffl-list_complete.txt and 100 ZIP centroids (demo-zcta.txt).
+Format:   tab, utf-8, list 2026-12
+Rows:     140 read, 140 loaded, 0 skipped, 0 duplicate
+Types:    01: 85, 02: 11, 03: 16, 07: 14, 09: 14
+States:   2
+warning: Only 140 licensees: this looks like a partial or single-state list, not the complete monthly list.
+```
+
+`import` accepts every format ATF has used:
+
+| File | Format |
+| --- | --- |
+| `MMYY-ffl-list_complete.txt` | tab separated (the current monthly file) |
+| `MMYY-ffl-list_complete.xlsx` | Excel; read with the standard library, and leading zeros are restored |
+| `MMYY-ffl-list.csv` | comma separated (older files and most re-exports) |
+| a single state's list, or a `.zip` holding one list | same as above |
+
+Here's what `import` checks before it replaces anything:
+
+- **Format:** it detects the delimiter, the encoding (UTF-8, with or without a BOM, else
+  Windows-1252, so accented names survive) and Excel files.
+- **Columns:** all six license-number columns are required. Headers like `Lic Regn` or
+  `lic_regn` are fine. A missing column gets a plain-English error that lists what the file has.
+- **Rows:** rows with a blank or malformed license number are skipped and counted, with line
+  numbers. Duplicate license numbers are dropped and counted.
+- **Sanity warnings:** it warns about a partial or single-state list, a list several months old,
+  a date in the file name that's in the future, and a high share of unreadable rows.
+- **Wrong files:** an empty file, a web error page, a PDF (the "FFL types by state" summary),
+  a binary file or a folder are refused with a message that says what the file actually is.
+- **Safety:** the new index is built in a temporary file and swapped in atomically. If anything
+  fails, your current cache stays as it was. Importing the exact same file again does nothing
+  (use `--force` to rebuild).
+
+The first import also downloads the U.S. Census ZIP-centroid file (about 1 MB), which is reused
+for a year. You can pass `--zcta-file` to stay fully offline. The last imported list is kept in
+`<cache>/raw/`, so `ffl-lookup reindex` can rebuild the index after an upgrade without the
+original download.
+
+Each month, download the new list and run `import` again.
 
 ## Use
 
 ```console
-$ ffl-lookup search --zip 00144 --radius 15 --limit 3
-9-01-077-03-3J-00091  [03]    0.0 mi
+$ ffl-lookup search "pretend armry mockfrd" --limit 2
+9-01-077-03-3J-00091  [03]
   Pretend Armory 91 (DEMO)
   Mockford, YY
-9-04-052-01-3C-00001  [01]    0.0 mi
-  Example Tactical 1 (DEMO)
-  Mockford, YY
-9-03-016-03-8E-00131  [03]   11.9 mi
-  Pretend Sporting Goods 131 (DEMO)
-  Sampleton, YY
+9-02-037-01-9D-00135  [01]
+  Pretend Armory 135 (DEMO)
+  Testburg, ZZ
 
-3 shown of 5 (raise --limit to see more). Distances are ZIP-centroid estimates.
+2 shown of 47 (raise --limit to see more).
+note: Name and city matches allow small typos; best matches first.
 note: Addresses and phone numbers are hidden (see --show-addresses). ...
 ```
 
-(That output comes from the synthetic demo data.)
+(Every example output in this README comes from the demo data.)
 
 ```bash
-ffl-lookup search --zip 90210                        # exact ZIP
-ffl-lookup search --zip 902                          # first 3 digits: a whole area
-ffl-lookup search --zip 90210 --radius 25            # within 25 miles, nearest first
+ffl-lookup search "acme arms"                         # name words, typos OK, best first
+ffl-lookup search "springfield"                       # a city
+ffl-lookup search "arms 90210"                        # name words in one ZIP
+ffl-lookup search arms --zip 90210 --radius 25        # name words near a ZIP, nearest first
+ffl-lookup search --zip 90210                         # exact ZIP
+ffl-lookup search --zip 902                           # first 3 digits: a whole area
 ffl-lookup search --zip 90210 --radius 50 --transfer-capable --limit 100
-ffl-lookup search --license 1-57-017-01-7M-12345     # full number
-ffl-lookup search --license 1-57                     # everyone in region 1, district 57
-ffl-lookup search --license 1-57-01                  # last part may be cut short (county 010-019)
-ffl-lookup search --license 1-XX-017-01              # X, XX, XXX or * for parts you do not know
-ffl-lookup search --license 12345                    # 5 digits alone: the sequence number
-ffl-lookup search --license 7M-12 --contains         # any substring of the number
-ffl-lookup search --zip 90210 --radius 25 --name arms --state CA --type 01 --type 02
-ffl-lookup search --zip 90210 --radius 25 --json     # clean JSON on stdout
+ffl-lookup search --license 1-57-017-01-7M-12345      # full number
+ffl-lookup search --license 1-57                      # everyone in region 1, district 57
+ffl-lookup search --license 1-XX-017-01               # X, XX, XXX or * for parts you don't know
+ffl-lookup search --license 12345                     # 5 digits alone: the sequence number
+ffl-lookup search --license 7M-12 --contains          # any substring of the number
+ffl-lookup search --zip 90210 --radius 25 --state CA --type 01 --type 02
+ffl-lookup search --zip 90210 --radius 25 --json      # clean JSON on stdout
 ffl-lookup search --zip 90210 --radius 25 --csv > nearby.csv
 ffl-lookup search --license 1-57-017-01-7M-12345 --show-addresses   # local use only
-ffl-lookup status                                    # what is cached, and how old
+ffl-lookup license "FFL# 1-57-017-01-7M-12345"        # check a number someone sent you
+ffl-lookup status                                     # what is loaded, and how old
 ```
+
+### Checking a license number
+
+```console
+$ ffl-lookup license 9-04-052-01-9Z-00001
+9-04-052-01-9Z-00001  well formed
+  region 9, district 04, county 052, type 01 (Dealer in firearms (other than destructive devices)), expiration code 9Z, sequence 00001
+  Not in the loaded list. The same license with a different expiration code is listed below; the dealer may have renewed.
+    9-04-052-01-3C-00001  Example Tactical 1 (DEMO), Mockford, YY
+```
+
+"Well formed" means six parts with the right widths, a region from 1 to 9 and a known license
+type. It doesn't mean the license is current. That's why the command also looks the number up
+in the list you loaded. Exit codes: `0` listed (or format OK with no list loaded), `1` not
+listed, `2` not a valid number.
 
 ### License numbers
 
@@ -106,26 +187,29 @@ An FFL number looks like `1-57-017-01-7M-12345`:
 | `7M` | Expiration code |
 | `12345` | Sequence number |
 
-Spaces, dots and no separator at all (`15701701 7M12345`) are all accepted. With dashes you can
-give just the leading parts, and the last part can be cut short. Unknown parts can be `X`, `XX`,
-`XXX` or `*`. Five digits alone are read as a sequence number. Anything that cannot be a license
-number gets a plain-English error, such as `Part 2 should be 2 characters, got '1'`.
+All of these are accepted: dashes (including en and em dashes pasted from documents), spaces,
+dots, no separator at all (`15701701 7M12345`), and labels like `FFL#`, `FFL No.` or
+`License:`. With dashes you can give just the leading parts, and the last part can be cut short.
+Unknown parts can be `X`, `XX`, `XXX` or `*`. Five digits alone are read as a sequence number.
+Anything that can't be a license number gets a plain-English error, such as
+`Part 2 ('O1') should be digits. (Is that a letter O instead of a zero?)`.
 
-License types: `01` dealer, `02` pawnbroker, `06` ammunition manufacturer, `07` firearms
-manufacturer, `08` importer, `09` destructive-device dealer, `10` destructive-device manufacturer,
-`11` destructive-device importer. `--transfer-capable` keeps `01, 02, 07, 08, 09, 10, 11`.
+License types: `01` dealer, `02` pawnbroker, `03` collector of curios and relics, `06`
+ammunition manufacturer, `07` firearms manufacturer, `08` importer, `09` destructive-device
+dealer, `10` destructive-device manufacturer, `11` destructive-device importer.
+`--transfer-capable` keeps `01, 02, 07, 08, 09, 10, 11`.
 
-Exit codes: `0` found something, `1` no matches, `2` bad input or no data.
+Search exit codes: `0` found something, `1` no matches, `2` bad input or no data.
 
 ### Addresses
 
 By default every result carries only the **business name, city, state, license type and license
-number** (plus distance for a radius search). When ATF lists no business name, the name on the
-license is shown instead.
+number**, plus distance for a radius search and a `score` for a free-text search. When ATF lists
+no business name, the name on the license is shown instead.
 
 Many licensees are home-based, so a premise address is often someone's house. Street, ZIP, phone
-and mailing address are shown only when you pass `--show-addresses` to a local CLI search. The web
-tool has no such option, and the JSON API never returns those fields. Do not publish or host
+and mailing address are shown only when you pass `--show-addresses` to a local CLI search. The
+web tool has no such option, and its API never returns those fields. Don't publish or host
 `--show-addresses` output.
 
 ### JSON
@@ -135,87 +219,96 @@ tool has no such option, and the JSON API never returns those fields. Do not pub
   "query": {"zip": "00144", "radius_mi": 15.0, "limit": 25},
   "count": 5, "total": 5, "truncated": false,
   "results": [
-    {"license": "9-04-052-01-3C-00001", "license_type": "01",
-     "license_type_name": "Dealer in firearms (other than destructive devices)",
-     "business_name": "Example Tactical 1 (DEMO)", "city": "Mockford", "state": "YY",
+    {"license": "9-01-077-03-3J-00091", "license_type": "03",
+     "license_type_name": "Collector of curios and relics",
+     "business_name": "Pretend Armory 91 (DEMO)", "city": "Mockford", "state": "YY",
      "distance_mi": 0.0}
   ],
   "addresses_included": false,
-  "data": {"ready": true, "list_code": "1126", "built_at": "2026-12-06T15:02:57Z",
-           "age_days": 0.0, "stale": false, "dealer_count": 140},
+  "data": {"ready": true, "source": "1226-ffl-list_complete.txt", "list_code": "1226",
+           "list_month": "2026-12", "built_at": "2026-12-06T18:54:53Z", "age_days": 0.0,
+           "stale": false, "dealer_count": 140, "zip_count": 100, "...": "..."},
   "notes": ["Distances are ZIP-centroid estimates.",
             "Addresses and phone numbers are hidden by default. ..."],
   "disclaimer": "Source: ATF Federal Firearms Listings (public). ..."
 }
 ```
 
-With `--show-addresses` each result also has `licensee_name`, `street`, `zip`, `phone`,
-`mail_street`, `mail_city`, `mail_state`, `mail_zip`, `lat` and `lon`.
+Free-text results also carry `"score"`. It's 1.0 when every word matched exactly, and lower for
+prefix and typo matches. With `--show-addresses`, each result also has `licensee_name`,
+`street`, `zip`, `phone`, `mail_street`, `mail_city`, `mail_state`, `mail_zip`, `lat` and `lon`.
 
 ## Web tool
 
 ```bash
 ffl-lookup serve                     # http://127.0.0.1:8787
-ffl-lookup serve --host 0.0.0.0 --port 8080
+ffl-lookup serve --port 8082         # another port
 ```
 
-A single page with three tabs (near a ZIP, exact ZIP, license number), name, state and transfer
-filters, and JSON and CSV downloads. The same server answers:
+It's a single page with three tabs:
+
+- **Search:** one box for a name, city, ZIP or license number.
+- **Near a ZIP:** a radius search with an optional name filter.
+- **Check a license:** shows each part of the number and whether it's listed.
+
+Every search can also be narrowed by state, license type and "can receive transfers". The page
+works on a phone and follows dark mode. Results have a copy button for each license number and
+can be downloaded as JSON or CSV. Searches are kept in the URL, so you can bookmark them and the
+back button works. When no list is loaded, the page says how to load one.
+
+| Near a ZIP | Check a license | Phone, dark mode |
+| --- | --- | --- |
+| ![Radius search](.github/screenshots/web-radius.png) | ![License check](.github/screenshots/web-license.png) | ![Mobile](.github/screenshots/web-mobile.png) |
+
+The same server answers:
 
 | Route | What |
 | --- | --- |
-| `GET /api/search?zip=&radius=&license=&name=&state=&type=&transfer=1&limit=` | JSON, same shape as the CLI |
-| `GET /api/status` | cache info |
+| `GET /api/search?q=&zip=&radius=&license=&name=&state=&type=&transfer=1&limit=` | JSON, same shape as the CLI |
+| `GET /api/license?number=` | the license check, public fields only |
+| `GET /api/status` | cache info, with no file paths |
 | `GET /healthz` | `ok` |
 
-It shows business name, city, state, license type and number only. It never returns street
-addresses, ZIPs or phone numbers, and no query parameter turns them on. It uses only the standard
-library, is read-only (every other method returns 405), binds to `127.0.0.1` by default and sends
-a strict Content-Security-Policy. The page builds results with
-`textContent`, never `innerHTML`. There is no login. If you expose it beyond your machine, put it
-behind a reverse proxy with TLS and whatever auth you need.
+It never returns street addresses, ZIPs or phone numbers, and no query parameter turns them on.
+It uses only the standard library and is read-only: every other method returns 405. It binds to
+`127.0.0.1` by default, and on a loopback bind it answers only to `localhost` and `127.0.0.1`
+host names, which blocks DNS-rebinding tricks. It sends a strict Content-Security-Policy, and
+its error messages never show server file paths. The page builds results with `textContent`,
+never `innerHTML`.
 
-## Updating
+There is no login. If you bind it beyond your machine (`--host 0.0.0.0`), it prints a warning.
+Put it behind a reverse proxy with TLS and whatever auth you need.
 
-`ffl-lookup update` builds the cache from two public files:
+## Updating and the cache
 
-| File | Source | Cadence |
-| --- | --- | --- |
-| ATF "complete list of FFLs" (`MMYY-ffl-list.csv`) | [atf.gov Federal Firearms Listings](https://www.atf.gov/firearms/tools-and-services-firearms-industry/federal-firearms-listings) | monthly |
-| ZIP centroids (ZCTA Gazetteer) | U.S. Census Bureau | yearly |
+| Command | What it does |
+| --- | --- |
+| `ffl-lookup validate FILE` | Checks a list file and prints the report. Changes nothing. |
+| `ffl-lookup import FILE` | Validates, builds the index, swaps it in, and keeps a copy of the list. |
+| `ffl-lookup reindex` | Rebuilds the index from the kept copy, for example after an upgrade. |
+| `ffl-lookup status` | Shows which list is loaded, its month, counts and age. |
+| `ffl-lookup update --ffl-file FILE` | The 0.1 spelling of `import`. It still works. |
 
-Both are U.S. government works. **Nothing is bundled in this repo.**
+The cache lives in `$FFL_LOOKUP_HOME`, else `~/.cache/ffl-lookup`. Override it per command with
+`--data-dir`. It is one SQLite file plus `raw/`, which holds the last two imported lists and the
+Census file.
 
-**The ATF list: download it in your browser and pass it with `--ffl-file`.** That is the supported
-path:
+**Upgrading from 0.1:** the cache format changed, because it now includes the fuzzy-search
+index. Run `ffl-lookup reindex`. If 0.1 never kept a copy of your list, import the file again.
 
-```bash
-ffl-lookup update --ffl-file ~/Downloads/1126-ffl-list.csv
-ffl-lookup update --ffl-file 1126-ffl-list.csv --zcta-file 2026_Gaz_zcta_national.zip   # fully offline
-```
-
-Run without `--ffl-file`, `update` makes one plain, direct download attempt for this month and the
-two before. ATF's site often declines scripted downloads. When it does, `update` stops, keeps your
+Run without `--ffl-file`, `update` makes one plain, direct download attempt for the last three
+months. ATF's site usually declines scripted downloads. When it does, `update` stops, keeps your
 current cache, and prints the manual steps above. It does not retry through other means.
-
-```bash
-ffl-lookup update --max-age 25 --ffl-file ~/Downloads/1226-ffl-list.csv   # no-op if the cache is fresh
-```
-
-Safety rails: a file without the expected ATF columns is refused, a direct download under 10,000
-dealers is refused, every download is checked and written atomically, and the previous cache stays
-in place if anything fails. The cache lives in `$FFL_LOOKUP_HOME`, else `~/.cache/ffl-lookup`
-(override per command with `--data-dir`).
 
 ## Things to know
 
 - **Distances are estimates.** Dealers are placed at the centroid of their ZIP, and so is your
-  search point. That is fine for "within 25 miles" and wrong for driving directions.
+  search point. That's fine for "within 25 miles" and wrong for driving directions.
 - **The ATF list does not show SOT or NFA status.** Confirm a license with the dealer before you
   ship anything.
-- A few dealers have a ZIP with no centroid (PO box ZIPs, new ZIPs). They are found by ZIP or
-  license, not by radius. `update` tells you how many.
-- This is a search tool for a public list. It is not legal or compliance advice, and it is not
+- A few dealers have a ZIP with no centroid (PO box ZIPs, new ZIPs). They are found by name, ZIP
+  or license, not by radius. `import` and `status` tell you how many.
+- This is a search tool for a public list. It isn't legal or compliance advice, and it isn't
   affiliated with ATF.
 
 ## Development
@@ -226,17 +319,11 @@ ruff check . && ruff format --check .
 pytest
 ```
 
-The tests use only synthetic fixtures (`tests/fixtures/`, `examples/demo/`) and a throw-away local
-HTTP server, so they never touch atf.gov. `tools/make_demo_data.py` regenerates the demo data and
-`tools/make_screenshots.py` captures the screenshots above. The GitHub Actions workflow is at
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml).
-
-Try it without downloading anything:
-
-```bash
-ffl-lookup update --ffl-file examples/demo/0000-ffl-list.csv --zcta-file examples/demo/zcta.txt
-ffl-lookup serve
-```
+The tests use only synthetic fixtures (`tests/fixtures/`, `src/ffl_lookup/demo/`), files they
+generate on the fly (tab, cp1252, `.xlsx` and `.zip` versions of the fixture), and a throw-away
+local HTTP server, so they never touch atf.gov. `tools/make_demo_data.py` regenerates the demo
+data, and `tools/make_screenshots.py` captures the screenshots. CI runs ruff and pytest on
+Python 3.9 to 3.13 ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
 
 ## Credits
 
