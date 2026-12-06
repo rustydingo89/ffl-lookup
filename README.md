@@ -227,7 +227,7 @@ pytest
 The tests use only synthetic fixtures (`tests/fixtures/`, `examples/demo/`) and a throw-away local
 HTTP server, so they never touch atf.gov. `tools/make_demo_data.py` regenerates the demo data and
 `tools/make_screenshots.py` captures the screenshots above. The GitHub Actions workflow is at
-[ci/github-actions.yml](ci/github-actions.yml); copy it to `.github/workflows/ci.yml` to enable it.
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 
 Try it without downloading anything:
 

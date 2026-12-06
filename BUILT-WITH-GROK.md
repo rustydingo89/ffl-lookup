@@ -52,5 +52,4 @@ means in practice, and what was *not* done with Grok. All dates are America/Chic
 - **No Grok API calls were made, and this tool does not call any.** It has no AI feature. It is
   built *by* Grok, it does not *use* Grok at runtime.
 - **No Grok Build cloud agent was used.** All code was written by Anvil directly on the box.
-- The CI workflow is included under `ci/` but is not active, because the token used to create the
-  repo could not write workflow files. All checks were run locally.
+- The CI workflow lives in `.github/workflows/ci.yml` and runs lint and tests on Python 3.9–3.13.
