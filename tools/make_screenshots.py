@@ -67,7 +67,6 @@ def main():
         page.fill("#license", "9-1-2-3")
         page.click("[data-for='license'] button.go")
         page.wait_for_selector(".panel.bad")
-        snap(page, "web-error.png", 520)
         frames += [snap(page)] * 4
 
         mobile = browser.new_context(
